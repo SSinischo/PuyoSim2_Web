@@ -1,0 +1,11 @@
+{
+  // AWS Amplify Gen 3 app "puyosim" (us-east-2): a static Vite build, deployed from the main branch
+  "name": "puyosim",
+  "deploy": {
+    "install": "npm install",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+  // the app has one page; any other path without a file extension serves it
+  "spa_fallback": "/index.html"
+}
