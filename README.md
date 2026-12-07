@@ -52,10 +52,12 @@ from the main page's "Mobile sim" button, `/sim.html` or `/sim`. Source: `src/si
   incoming garbage for offset practice, saved positions and shareable position links (`#b=<board>&q=<pairs>`).
 - **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, bot move, edit colours,
   edit actions, toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.
-- **Bot:** the strongest search AI (Maximum) thinks about each Live/Paused position in a worker (`src/sim/bot.ts`,
-  loaded only when a bot option is on). Menu > Bot: hints on the board (off, next move, or the full plan numbered
-  1-2-3), the "Bot move" button (plays its move for the current pair at once; key B) and thinking time. Its plan
-  summary shows in the info panel.
+- **Bot:** Maximum's search as a solo builder (`SIM_PRESETS.solo` in `src/ai/search.ts`: `build_only`, `endless`)
+  thinks about each Live/Paused position in a worker (`src/sim/bot.ts`, loaded only when a bot option is on), sampling
+  more futures until the pair is placed. It ignores garbage and never fires by choice: it builds without popping as
+  long as some building move survives most sampled futures, and fires its biggest chain only when every building move
+  tops out. Menu > Bot: hints on the board (off, next move, or the full plan numbered 1-2-3) and the "Bot move"
+  button (plays its move for the current pair at once; key B). Its plan and sample count show in the info panel.
 - **Undo / redo** through placements (in Edit mode: through edits). Options, layout, the game in progress and saved
   positions stay in the browser (localStorage). Adding the page to the Home Screen runs it full screen.
 

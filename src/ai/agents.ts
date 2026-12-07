@@ -1,6 +1,6 @@
 /** Player specs ("search:<preset>", "custom:<id>", "tsearch:<preset>", "tcustom:<id>") -> agent configs that
  * can be sent to a worker, and the agents built from them (session.make_agent). */
-import { PRESETS, SearchAI } from "./search";
+import { PRESETS, SIM_PRESETS, SearchAI } from "./search";
 import { TPRESETS, TetrisSearchAI } from "../tetris/search";
 import { Personality, PUYO_KIND, TETRIS_KIND, findPersonality, puyoAgent, tetrisAgent } from "./personality";
 import type { Agent } from "./base";
@@ -25,7 +25,7 @@ export function resolveSpec(spec: string, game: Game = "puyo"): AgentConfig {
     if (p && game === "tetris") return { type: "tcustom", p };
   }
   if (game === "tetris") return { type: "tsearch", key: kind === "tsearch" && arg in TPRESETS ? arg : "normal" };
-  return { type: "search", key: kind === "search" && arg in PRESETS ? arg : "normal" };
+  return { type: "search", key: kind === "search" && (arg in PRESETS || arg in SIM_PRESETS) ? arg : "normal" };
 }
 
 export function buildAgent(cfg: AgentConfig, seed?: number | null): Agent {
@@ -37,7 +37,7 @@ export function buildAgent(cfg: AgentConfig, seed?: number | null): Agent {
     case "tsearch":
       return new TetrisSearchAI(TPRESETS[cfg.key] || TPRESETS.normal, seed);
     default:
-      return new SearchAI(PRESETS[cfg.key] || PRESETS.normal, seed);
+      return new SearchAI(PRESETS[cfg.key] || SIM_PRESETS[cfg.key] || PRESETS.normal, seed);
   }
 }
 

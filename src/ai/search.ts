@@ -69,6 +69,11 @@ export interface Preset {
   nn_bot: string;
   nn_weight: number;
   cheat: boolean;
+  /** Never fire by choice: build (without popping) as long as some building move survives; fire only when every
+   * building move tops out. For single-player practice, where nothing else matters. */
+  build_only: boolean;
+  /** Keep sampling futures until the session is dropped (thinking continuously), instead of stopping at a count. */
+  endless: boolean;
 }
 
 export function makePreset(o: Partial<Preset> & { key: string; label: string }): Preset {
@@ -77,7 +82,7 @@ export function makePreset(o: Partial<Preset> & { key: string; label: string }):
     noise: 0, blunder: 0, variety: 0, counter: true, kill: true, crowd: 56, verify: false, resp_width: 20,
     resp_samples: 3, garbage_sim: false, all_clear_value: 0, absorb_rows: 0, followup: false, crush_moves: 0,
     crush_garbage: 12, ac_caution: 0, harass_min: 6, harass_max_chain: 3, openers: [], opener_value: 150,
-    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, ...o,
+    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, build_only: false, endless: false, ...o,
   };
 }
 
@@ -112,6 +117,18 @@ export const PRESETS: Record<string, Preset> = Object.fromEntries([
     lookahead: 12, width: 128, depth: 12, futures: 0, think_ms: 900, grow_ratio: 1.04, crowd: 64, verify: true,
     resp_width: 32, resp_samples: 1, garbage_sim: true, tetris_defence: true, cheat: true }),
 ].map((p) => [p.key, p]));
+
+/** Single-player presets used by the mobile sim (not listed among the opponents). */
+export const SIM_PRESETS: Record<string, Preset> = {
+  solo: makePreset({
+    ...PRESETS.max, key: "solo", label: "Maximum, solo builder",
+    about: "Maximum's search that keeps building and thinks until you move; fires only when every building move tops out.",
+    build_only: true, endless: true,
+  }),
+};
+
+/** How many futures an endless session samples at most (memory bound, about half an hour of thinking). */
+const ENDLESS_FUTURES = 20000;
 export const PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max", "cheater"];
 
 export interface Trigger {
@@ -215,6 +232,8 @@ export class SearchSession implements Session {
   futVals: Float64Array[] = [];
   futFires: Float64Array[] = [];
   futDead = new Float64Array(22);
+  futDeadAll = new Float64Array(22); // futures in which the move tops out
+
   futCnt = new Float64Array(22);
   deadline = 0;
   noise: Float64Array;
@@ -253,6 +272,7 @@ export class SearchSession implements Session {
     }
     this.maxFutures = this.p.depth > this.p.lookahead ? this.p.futures * (deep ? 4 : 1) : 0;
     if (deep && this.p.futures === 0) this.maxFutures = 0;
+    if (this.p.endless && this.maxFutures > 0) this.maxFutures = ENDLESS_FUTURES;
     this.noise = new Float64Array(22);
     if (this.p.noise > 0) for (let i = 0; i < 22; i++) this.noise[i] = this.rng.normal(0, this.p.noise);
     this.blunder = this.p.blunder > 0 && this.rng.random() < this.p.blunder;
@@ -448,6 +468,7 @@ export class SearchSession implements Session {
         this.futAdj[m] += Math.max(bm.pot[m * 3 + 2], later[m]);
         this.futCnt[m]++;
         if (this.gdrop !== null && val[m] <= sc.DEAD_VAL + 1) this.futDead[m]++;
+        if (val[m] <= sc.DEAD_VAL + 1) this.futDeadAll[m]++;
       }
       this.futFire[m] += later[m];
     }
@@ -563,6 +584,15 @@ export class SearchSession implements Session {
       if (clean.length) build = clean;
     }
     let bestBuild: number | null = build.length ? argmaxBy(build, (m) => bval[m]) : null;
+    if (p.build_only) {
+      // keep building: prefer moves that pop nothing, among those that survive most sampled futures
+      const deadFrac = (m: number) => this.nFut > 0 ? this.futDeadAll[m] / Math.max(1, this.futCnt[m])
+        : vis.val[m] <= sc.DEAD_VAL + 1 ? 1 : 0;
+      const alive = build.filter((m) => deadFrac(m) < 0.5);
+      const quiet = alive.filter((m) => rc[m] === 0);
+      build = quiet.length ? quiet : alive;
+      bestBuild = build.length ? argmaxBy(build, (m) => bval[m]) : null;
+    }
 
     const fire = (opt: Opt, intent: string, note: string): Decision => {
       const [m, s, c, d] = opt;
@@ -689,7 +719,7 @@ export class SearchSession implements Session {
     }
 
     // -- all clear
-    if (p.all_clear_value > 0 && now.length && !(inc > 0 && this.hs[2] + Math.min(5, Math.ceil(inc / 6)) >= 12)) {
+    if (!p.build_only && p.all_clear_value > 0 && now.length && !(inc > 0 && this.hs[2] + Math.min(5, Math.ceil(inc / 6)) >= 12)) {
       const acs = now.filter((t) => R.flags[t[0]] & 2 && t[2] >= 2);
       if (acs.length) return fire(argmaxBy(acs, (t) => t[1]), "fire", "clears the whole field (all clear)");
     }
@@ -719,7 +749,7 @@ export class SearchSession implements Session {
     // -- crowded board
     const hard = this.hs[2] >= 10 || bestBuild === null;
     const crowded = hard || this.count >= p.crowd;
-    if (crowded && !(waiting && bestBuild !== null && this.hs[2] < 11)) {
+    if (!p.build_only && crowded && !(waiting && bestBuild !== null && this.hs[2] < 11)) {
       let cand: Opt | null = null;
       if (bestNow !== null && (bestLater === null || bestNow[1] >= 0.7 * bestLater[1] || this.hs[2] >= 10)) cand = bestNow;
       else if (bestLater !== null) cand = bestLater;
@@ -729,7 +759,7 @@ export class SearchSession implements Session {
     }
 
     // -- big enough, or cannot realistically grow
-    if (waiting) {
+    if (waiting || p.build_only) {
       // keep extending
     } else if (bestNow !== null && bestNow[2] >= 2) {
       if (p.fire_score && bestNow[1] >= p.fire_score && mayFire(bestNow)) return fire(bestNow, "fire", "chain is big enough for this style");
@@ -763,7 +793,8 @@ export class SearchSession implements Session {
 
     // -- build
     if (bestBuild === null) {
-      if (bestNow !== null) return fire(bestNow, "fire", "no safe building move");
+      if (bestNow !== null) return fire(bestNow, "fire", p.build_only ? "every building move tops out" : "no safe building move");
+      if (p.build_only && bestLater !== null) return fire(bestLater, "fire", "every building move tops out");
       const m = argmaxBy(safe, (mm) => R.evalv[mm]);
       return makeDecision({ move: m, intent: "survive", plan: [m], work, source, note: "no good move" });
     }

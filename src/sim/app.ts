@@ -489,7 +489,7 @@ export class SimApp {
     if (p.phase !== PH_FALL || !p.piece || g.halted) return;
     const pairs = [0, 1, 2].map((k) => g.m.pair(p.pair_idx + k).join("")).join("");
     this.posKey = [p.moves, p.pair_idx, boardToString(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0].join("|");
-    this.bot.think(this.posKey, () => g.m.observe(0), s.bot_seconds);
+    this.bot.think(this.posKey, () => g.m.observe(0));
     if (this.botPending && this.bot.ready()) {
       this.botPending = false;
       const d = this.bot.decision();
@@ -599,8 +599,10 @@ export class SimApp {
     if (!this.bot || !this.botWanted() || this.s.mode === "edit" || this.g.m.over) return "";
     const d = this.botDecision();
     const think = this.bot.thinking() && this.bot.key === this.posKey;
-    const text = d ? this.bot.text().replace(/\s{2,}/g, " · ") : this.posKey ? "" : "waiting for the next pair";
-    return `<div class="i-bot"><b>Bot (${this.bot.label})</b> ${text}${think ? " <small>thinking…</small>" : ""}</div>`;
+    const text = d ? this.bot.text() : this.posKey ? "" : "waiting for the next pair";
+    const n = d ? this.bot.futures() : 0;
+    const status = think ? ` <small>thinking${n ? ` · ${n.toLocaleString("en-US")} futures` : "…"}</small>` : "";
+    return `<div class="i-bot"><b>Bot (${this.bot.label})</b> ${text}${status}</div>`;
   }
 
   private renderInfo() {

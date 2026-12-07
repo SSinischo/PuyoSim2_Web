@@ -23,7 +23,6 @@ export interface SimSettings {
   seed: number | null; // fixed sequence seed, or null for a new one each game
   hints: string; // bot hints on the board: "off", "move" (next placement) or "plan" (its planned placements, numbered)
   bot_button: boolean; // show the "Bot move" button
-  bot_seconds: number; // how long the bot thinks about each position
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -46,7 +45,6 @@ export const DEFAULT_SETTINGS: SimSettings = {
   seed: null,
   hints: "off",
   bot_button: true,
-  bot_seconds: 3,
 };
 
 const KEY = "sim:settings";

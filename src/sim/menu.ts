@@ -157,7 +157,7 @@ export function openMenu(app: SimApp, onClose: () => void) {
 
   // ---------------------------------------------------------------- bot
   const bot = section("Bot");
-  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background, in Live and Paused play."));
+  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background in Live and Paused play, until you place the pair. In this single-player mode it only builds: it fires its chain only when every other move would top out."));
   row(bot, "Hints on the board", choices([["off", "Off"], ["move", "Next move"], ["plan", "Full plan"]], () => s.hints, (v) => {
     s.hints = v;
     app.settingsChanged("display");
@@ -167,10 +167,6 @@ export function openMenu(app: SimApp, onClose: () => void) {
     app.settingsChanged("display");
     app.lm.apply();
   }), "Plays the bot's move for the current pair at once (key B)");
-  row(bot, "Thinking time", choices([[1.5, "1.5 s"], [3, "3 s"], [6, "6 s"], [10, "10 s"]], () => s.bot_seconds, (v) => {
-    s.bot_seconds = v;
-    app.settingsChanged("display");
-  }), "Per position; hints sharpen while it thinks");
 
   // ---------------------------------------------------------------- speed
   const speed = section("Speed");
