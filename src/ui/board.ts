@@ -467,7 +467,7 @@ export function drawGarbageIndicator(p: Ctx, rect: Rect, ready: number, incoming
   textIn(p, { x: rect.x + rect.w - countW, y: rect.y, w: countW, h: rect.h }, String(total), "right", "middle");
 }
 
-function garbageOffsets(pl: Player, frame: number): Float32Array {
+export function garbageOffsets(pl: Player, frame: number): Float32Array {
   const t = pl.m.timing;
   const off = new Float32Array(W * H);
   const elapsed = Math.max(0, frame - pl.phase_start);
@@ -487,7 +487,7 @@ function garbageOffsets(pl: Player, frame: number): Float32Array {
   return off;
 }
 
-function dropOffsets(pl: Player, frame: number): Float32Array {
+export function dropOffsets(pl: Player, frame: number): Float32Array {
   const t = pl.m.timing;
   const off = new Float32Array(W * H);
   const elapsed = Math.max(0, frame - pl.phase_start);
@@ -500,7 +500,7 @@ function dropOffsets(pl: Player, frame: number): Float32Array {
   return off;
 }
 
-function settleOffsets(pl: Player, frame: number): Float32Array {
+export function settleOffsets(pl: Player, frame: number): Float32Array {
   const t = pl.m.timing;
   const off = new Float32Array(W * H);
   const elapsed = Math.max(0, frame - pl.phase_start);
@@ -529,9 +529,9 @@ export function popPreview(board: Board, pc: { x: number; rot: number; ca: numbe
   return mark;
 }
 
-const popPreviewGlow = (frame: number) => 0.06 + 0.52 * (0.5 - 0.5 * Math.cos((2 * Math.PI * frame) / POP_PREVIEW_PERIOD));
+export const popPreviewGlow = (frame: number) => 0.06 + 0.52 * (0.5 - 0.5 * Math.cos((2 * Math.PI * frame) / POP_PREVIEW_PERIOD));
 
-function drawPuyoPopup(p: Ctx, fp: FieldPainter, popup: any, frame: number) {
+export function drawPuyoPopup(p: Ctx, fp: FieldPainter, popup: any, frame: number) {
   const age = frame - (popup.frame | 0);
   const text = popup.text || "";
   if (!text || age < 0 || age >= 70) return;

@@ -1,0 +1,12 @@
+{
+  "name": "PuyoSim",
+  "short_name": "PuyoSim",
+  "description": "Single-player chain puzzle simulator with a paused mode, a board editor and a chain breakdown.",
+  "start_url": "./sim.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f131b",
+  "theme_color": "#0f131b",
+  "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,601 @@
+/** The mobile sim's page: panels (board, queue, info, on-screen controls, edit tools, toolbar), touch and keyboard
+ * input, the frame loop, autosave and shared links. Single player only: no AI is loaded on this page. */
+import { SimGame, Report, SavedGame } from "./game";
+import { loadSettings, saveSettings, SimSettings, Mode } from "./settings";
+import { LayoutManager, PanelId, PANEL_IDS, fitGrid } from "./layout";
+import { boardGeo, cellAt, columnAt, drawField, drawEditField, drawQueue, queueHit, BoardGeo, QueueSlot } from "./render";
+import { analyzeChain, firstPops, ChainResult, decodePosition } from "./chain";
+import { openMenu } from "./menu";
+import { icon } from "./icons";
+import { storage } from "../util/storage";
+import { boardToString } from "../puyo/core";
+import { BLOB, theme } from "../ui/draw";
+import { drawGarbageIndicator } from "../ui/board";
+
+const SAVE_KEY = "sim:game";
+const MODES: [Mode, string][] = [["live", "Live"], ["paused", "Paused"], ["edit", "Edit"]];
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", html = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+}
+
+export class SimApp {
+  s: SimSettings;
+  g: SimGame;
+  lm: LayoutManager;
+  stage: HTMLDivElement;
+  panels = {} as Record<PanelId, HTMLDivElement>;
+  boardCv: HTMLCanvasElement;
+  queueCv: HTMLCanvasElement;
+  iconCv: HTMLCanvasElement;
+  infoHead: HTMLDivElement;
+  infoBody: HTMLDivElement;
+  modeBtns = new Map<Mode, HTMLButtonElement>();
+  undoBtn!: HTMLButtonElement;
+  redoBtn!: HTMLButtonElement;
+  nextBtn!: HTMLButtonElement;
+  fab: HTMLButtonElement;
+  swatches = new Map<number, HTMLButtonElement>();
+  paletteGrid!: HTMLDivElement;
+  editGrid!: HTMLDivElement;
+  editBtns = new Map<string, HTMLButtonElement>();
+  menuOpen = false;
+  lastPlayMode: Mode = "paused";
+  private geo: BoardGeo = { c: 1, x0: 0, y0: 0 };
+  private slots: QueueSlot[] = [];
+  private last = 0;
+  private clock = 0;
+  private infoSig = "";
+  private uiSig = "";
+  private predictKey = "";
+  private predictVal: { rep: ChainResult; first: Int8Array | null } | null = null;
+  private painting: number | null = null;
+  private tap: { id: number; x: number; y: number } | null = null;
+  private saveTimer = 0;
+  private heldKeys = new Set<string>();
+
+  constructor(root: HTMLElement) {
+    this.s = loadSettings();
+    if (this.s.mode !== "edit") this.lastPlayMode = this.s.mode;
+    this.g = new SimGame(this.s);
+    root.className = "sim";
+    this.stage = el("div", "stage");
+    root.append(this.stage);
+    for (const id of PANEL_IDS) {
+      const p = el("div", `panel p-${id}`);
+      this.panels[id] = p;
+      this.stage.append(p);
+    }
+    this.buildToolbar();
+    this.boardCv = el("canvas", "cv");
+    this.panels.board.append(this.boardCv);
+    this.queueCv = el("canvas", "cv");
+    this.panels.queue.append(this.queueCv);
+    this.infoHead = el("div", "i-head");
+    this.iconCv = el("canvas", "i-icons");
+    this.infoBody = el("div", "i-body");
+    this.panels.info.append(this.infoHead, this.infoBody);
+    this.buildPads();
+    this.buildPalette();
+    this.buildEditbar();
+    this.fab = el("button", "fab", icon("menu"));
+    this.fab.setAttribute("aria-label", "Menu");
+    this.fab.addEventListener("click", () => this.openMenu());
+    root.append(this.fab);
+    this.lm = new LayoutManager(this.stage, this.panels, () => this.s.mode);
+    this.lm.onDone = () => this.relayout();
+    this.boardInput();
+    this.queueInput();
+    this.keyboard();
+
+    const hash = location.hash ? decodePosition(location.hash) : null;
+    if (hash) {
+      this.g.loadPosition(hash);
+      history.replaceState(null, "", location.pathname + location.search);
+    } else this.g.restoreSaved(storage.get<SavedGame | null>(SAVE_KEY, null));
+    this.g.onTurn = () => this.queueSave();
+    saveSettings(this.s);
+
+    const onResize = () => this.relayout();
+    window.addEventListener("resize", onResize);
+    window.visualViewport?.addEventListener("resize", onResize);
+    new ResizeObserver(() => this.fitGrids()).observe(this.stage);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") this.saveNow();
+    });
+    window.addEventListener("pagehide", () => this.saveNow());
+    // no pinch zoom or double-tap zoom on the game screen
+    for (const ev of ["gesturestart", "gesturechange", "dblclick"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener("touchmove", (e) => {
+      if (!(e.target as HTMLElement).closest(".scroll")) e.preventDefault();
+    }, { passive: false });
+    this.relayout();
+    requestAnimationFrame(this.loop);
+  }
+
+  // ------------------------------------------------------------------ building
+  private buildToolbar() {
+    const t = el("div", "tb");
+    this.panels.toolbar.append(t);
+    const menu = el("button", "tb-btn", icon("menu"));
+    menu.setAttribute("aria-label", "Menu");
+    menu.addEventListener("click", () => this.openMenu());
+    const seg = el("div", "seg");
+    for (const [m, label] of MODES) {
+      const b = el("button", "", label);
+      b.addEventListener("click", () => this.setMode(m));
+      this.modeBtns.set(m, b);
+      seg.append(b);
+    }
+    this.nextBtn = el("button", "tb-btn next", icon("next"));
+    this.nextBtn.setAttribute("aria-label", "Next link");
+    this.nextBtn.addEventListener("click", () => this.g.resume());
+    this.undoBtn = el("button", "tb-btn", icon("undo"));
+    this.undoBtn.setAttribute("aria-label", "Undo");
+    this.undoBtn.addEventListener("click", () => this.g.undo());
+    this.redoBtn = el("button", "tb-btn", icon("redo"));
+    this.redoBtn.setAttribute("aria-label", "Redo");
+    this.redoBtn.addEventListener("click", () => this.g.redo());
+    t.append(menu, seg, this.nextBtn, this.undoBtn, this.redoBtn);
+  }
+
+  private holdButton(b: HTMLButtonElement, action: string) {
+    const active = new Set<number>();
+    b.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      try {
+        b.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+      active.add(e.pointerId);
+      b.classList.add("down");
+      this.press(action);
+    });
+    const up = (e: PointerEvent) => {
+      if (!active.delete(e.pointerId)) return;
+      if (!active.size) {
+        b.classList.remove("down");
+        this.release(action);
+      }
+    };
+    b.addEventListener("pointerup", up);
+    b.addEventListener("pointercancel", up);
+    b.addEventListener("lostpointercapture", up);
+    b.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
+  private buildPads() {
+    const mv = el("div", "pad");
+    this.panels.move.append(mv);
+    const defs: [string, string, string][] = [["left", "left", "Left"], ["hard", "hard", "Drop"], ["down", "down", "Down"], ["right", "right", "Right"]];
+    for (const [act, ic, label] of defs) {
+      const b = el("button", `pb pb-${act}`, icon(ic));
+      b.setAttribute("aria-label", label);
+      this.holdButton(b, act);
+      mv.append(b);
+    }
+    const rt = el("div", "pad");
+    this.panels.rotate.append(rt);
+    for (const [act, label] of [["ccw", "Rotate left"], ["cw", "Rotate right"]]) {
+      const b = el("button", `pb pb-${act}`, icon(act));
+      b.setAttribute("aria-label", label);
+      this.holdButton(b, act);
+      rt.append(b);
+    }
+  }
+
+  buildPalette() {
+    const p = this.panels.palette;
+    p.innerHTML = "";
+    this.swatches.clear();
+    this.paletteGrid = el("div", "grid-fit");
+    p.append(this.paletteGrid);
+    const items = [...Array.from({ length: this.s.colors }, (_, i) => i + 1), 6, 0];
+    if (this.g.brush > this.s.colors && this.g.brush <= 5) this.g.brush = 1;
+    for (const c of items) {
+      const b = el("button", "sw", c === 0 ? icon("eraser") : `<span class="blob b${c}"></span>`);
+      b.setAttribute("aria-label", c === 0 ? "Eraser" : c === 6 ? "Garbage" : `Colour ${c}`);
+      b.addEventListener("click", () => {
+        this.g.brush = c;
+        this.uiSig = "";
+      });
+      this.swatches.set(c, b);
+      this.paletteGrid.append(b);
+    }
+    this.fitGrids();
+  }
+
+  private buildEditbar() {
+    const p = this.panels.editbar;
+    this.editGrid = el("div", "grid-fit");
+    p.append(this.editGrid);
+    const defs: [string, string, string, () => void][] = [
+      ["run", "run", "Run", () => this.g.run(false)],
+      ["step", "step", "Step", () => this.g.run(true)],
+      ["back", "back", "Back", () => this.g.back()],
+      ["gravity", "gravity", "Drop all", () => this.g.applyGravity()],
+      ["clear", "clear", "Clear", () => {
+        if (confirm("Clear the whole board?")) this.g.clearBoard();
+      }],
+      ["play", "play", "Play", () => this.setMode(this.lastPlayMode)],
+    ];
+    for (const [k, ic, label, f] of defs) {
+      const b = el("button", "eb", `${icon(ic)}<span>${label}</span>`);
+      b.addEventListener("click", f);
+      this.editBtns.set(k, b);
+      this.editGrid.append(b);
+    }
+  }
+
+  fitGrids() {
+    if (this.paletteGrid) fitGrid(this.paletteGrid, this.paletteGrid.children.length, 1);
+    if (this.editGrid) fitGrid(this.editGrid, this.editGrid.children.length, 1.3);
+  }
+
+  relayout() {
+    this.lm.refresh();
+    this.fab.style.display = this.lm.layout.toolbar.visible && !this.lm.editing ? "none" : this.lm.editing ? "none" : "";
+    this.uiSig = "";
+    this.infoSig = "";
+    requestAnimationFrame(() => this.fitGrids());
+  }
+
+  // ------------------------------------------------------------------ actions
+  setMode(m: Mode) {
+    if (m !== "edit") this.lastPlayMode = m;
+    this.g.setMode(m);
+    saveSettings(this.s);
+    this.lm.apply();
+    this.uiSig = "";
+    this.infoSig = "";
+    this.queueSave();
+    requestAnimationFrame(() => this.fitGrids());
+  }
+
+  private press(action: string) {
+    const g = this.g;
+    if (g.halted && (action === "hard" || action === "down")) {
+      g.resume();
+      return;
+    }
+    if (this.s.mode === "paused" && action === "down") action = "hard";
+    g.press(action);
+  }
+
+  private release(action: string) {
+    this.g.release(action);
+    if (action === "down") this.g.release("down");
+  }
+
+  openMenu() {
+    if (this.menuOpen) return;
+    this.menuOpen = true;
+    this.g.input.reset();
+    openMenu(this, () => {
+      this.menuOpen = false;
+      this.last = 0;
+      this.uiSig = "";
+      this.infoSig = "";
+    });
+  }
+
+  /** After an option changed: kind "new" starts a new game. */
+  settingsChanged(kind: "rules" | "new" | "display") {
+    saveSettings(this.s);
+    if (kind === "new") {
+      this.g.newGame();
+      this.buildPalette();
+    } else this.g.syncRules();
+    this.predictKey = "";
+    this.uiSig = "";
+    this.infoSig = "";
+    this.queueSave();
+  }
+
+  queueSave() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => this.saveNow(), 400);
+  }
+
+  saveNow() {
+    try {
+      storage.set(SAVE_KEY, this.g.serialize());
+    } catch {
+      /* storage full or unavailable */
+    }
+  }
+
+  // ------------------------------------------------------------------ input
+  private local(cv: HTMLCanvasElement, e: PointerEvent): [number, number] {
+    const r = cv.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  }
+
+  private boardInput() {
+    const cv = this.boardCv;
+    cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (this.lm.editing) return;
+      const g = this.g;
+      const [x, y] = this.local(cv, e);
+      if (g.halted) {
+        g.resume();
+        return;
+      }
+      if (this.s.mode === "edit") {
+        if (g.editState === "running") return;
+        const cell = cellAt(this.geo, x, y);
+        if (!cell) return;
+        try {
+          cv.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        this.painting = e.pointerId;
+        g.beginStroke(cell[0], cell[1]);
+      } else if (this.s.tap_move) this.tap = { id: e.pointerId, x, y };
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (this.painting !== e.pointerId) return;
+      const [x, y] = this.local(cv, e);
+      const cell = cellAt(this.geo, x, y);
+      if (cell) this.g.strokeAt(cell[0], cell[1]);
+    });
+    const up = (e: PointerEvent) => {
+      if (this.painting === e.pointerId) {
+        this.painting = null;
+        this.g.endStroke();
+        this.queueSave();
+      }
+      const t = this.tap;
+      if (t && t.id === e.pointerId) {
+        this.tap = null;
+        if (e.type !== "pointerup") return;
+        const [x, y] = this.local(cv, e);
+        if (Math.hypot(x - t.x, y - t.y) > this.geo.c * 0.8) return;
+        const col = columnAt(this.geo, x);
+        if (col === null) return;
+        const g = this.g;
+        if (this.s.mode === "paused" && g.pieceColumns().includes(col)) g.press("hard");
+        else g.moveTo(col);
+      }
+    };
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", up);
+  }
+
+  private queueInput() {
+    const cv = this.queueCv;
+    cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (this.lm.editing || this.s.mode !== "edit") return;
+      const [x, y] = this.local(cv, e);
+      const hit = queueHit(this.slots, x, y);
+      if (hit) {
+        this.g.paintQueue(hit[0], hit[1]);
+        this.queueSave();
+      }
+    });
+  }
+
+  private keyboard() {
+    const map: Record<string, string> = {
+      ArrowLeft: "left", ArrowRight: "right", ArrowDown: "down", ArrowUp: "hard", " ": "hard", z: "ccw", Z: "ccw",
+      a: "ccw", A: "ccw", x: "cw", X: "cw", d: "cw", D: "cw",
+    };
+    window.addEventListener("keydown", (e) => {
+      if (this.menuOpen || this.lm.editing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+      const act = map[e.key];
+      if (act) {
+        e.preventDefault();
+        if (e.repeat || this.heldKeys.has(e.key)) return;
+        this.heldKeys.add(e.key);
+        this.press(act);
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (e.repeat) return;
+      if (k === "backspace" || k === "u") this.g.undo();
+      else if (k === "y") this.g.redo();
+      else if (k === "e") this.setMode(this.s.mode === "edit" ? this.lastPlayMode : "edit");
+      else if (k === "p") this.setMode(this.s.mode === "live" ? "paused" : "live");
+      else if (k === "n" || k === "enter") this.g.halted ? this.g.resume() : this.s.mode === "edit" && this.g.run(true);
+      else if (k === "escape") this.openMenu();
+      else return;
+      e.preventDefault();
+    });
+    window.addEventListener("keyup", (e) => {
+      const act = map[e.key];
+      if (!act) return;
+      this.heldKeys.delete(e.key);
+      this.release(act);
+    });
+    window.addEventListener("blur", () => {
+      this.heldKeys.clear();
+      this.g.input.reset();
+    });
+  }
+
+  // ------------------------------------------------------------------ frame loop
+  private loop = (t: number) => {
+    const dt = this.last ? Math.min(100, t - this.last) : 1000 / 60;
+    this.last = t;
+    this.clock += dt * 0.06;
+    if (!this.menuOpen && !this.lm.editing) this.g.update(dt);
+    try {
+      this.render();
+    } catch (err) {
+      console.error(err);
+    }
+    requestAnimationFrame(this.loop);
+  };
+
+  private canvas(cv: HTMLCanvasElement): [CanvasRenderingContext2D, number, number] {
+    const w = cv.clientWidth, h = cv.clientHeight;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
+    if (cv.width !== bw || cv.height !== bh) {
+      cv.width = bw;
+      cv.height = bh;
+    }
+    const ctx = cv.getContext("2d")!;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return [ctx, w, h];
+  }
+
+  private predict(): { rep: ChainResult; first: Int8Array | null } {
+    const b = this.g.editBoard;
+    const k = boardToString(b) + "|" + this.s.target_points;
+    if (k !== this.predictKey || !this.predictVal) {
+      this.predictKey = k;
+      this.predictVal = { rep: analyzeChain(b, this.s.target_points), first: firstPops(b) };
+    }
+    return this.predictVal;
+  }
+
+  private render() {
+    const g = this.g, s = this.s;
+    const edit = s.mode === "edit";
+    if (this.lm.shown("board") || this.lm.editing) {
+      const [ctx, w, h] = this.canvas(this.boardCv);
+      this.geo = boardGeo(w, h);
+      if (edit && g.editState === "editing") {
+        drawEditField(ctx, this.geo, g.editBoard, s.edit_preview ? this.predict().first : null, this.clock);
+      } else if (edit && g.em && g.ep) {
+        const ep = g.ep;
+        drawField(ctx, this.geo, ep, g.em.frame, {
+          ghost: false, popGlow: false, preview: g.halted ? firstPops(ep.board) : null, glowFrame: this.clock, popup: g.editPopup,
+        });
+      } else {
+        const p = g.p;
+        drawField(ctx, this.geo, p, g.m.frame, {
+          ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPops(p.board) : null, glowFrame: this.clock,
+          popup: g.popup, result: g.m.over ? ["GAME OVER", theme.BAD] : null, pending: true,
+        });
+      }
+    }
+    if (this.lm.shown("queue") || this.lm.editing) {
+      const [ctx, w, h] = this.canvas(this.queueCv);
+      const n = edit ? Math.max(1, s.next_visible + 1) : s.next_visible;
+      this.slots = drawQueue(ctx, w, h, g.queuePairs(n), edit);
+    }
+    this.renderUi();
+    this.renderInfo();
+  }
+
+  /** Toolbar and tool states (cheap DOM updates only when something changed). */
+  private renderUi() {
+    const g = this.g, s = this.s;
+    const sig = [s.mode, g.canUndo(), g.canRedo(), g.halted, g.brush, g.editState, this.lm.editing, s.colors].join("|");
+    if (sig === this.uiSig) return;
+    this.uiSig = sig;
+    for (const [m, b] of this.modeBtns) b.classList.toggle("on", m === s.mode);
+    this.undoBtn.disabled = !g.canUndo();
+    this.redoBtn.disabled = !g.canRedo();
+    this.nextBtn.style.display = g.halted ? "" : "none";
+    for (const [c, b] of this.swatches) b.classList.toggle("on", c === g.brush);
+    const running = g.editState === "running";
+    this.editBtns.get("back")!.disabled = g.editState === "editing";
+    this.editBtns.get("run")!.classList.toggle("on", running && !g.editStep);
+    this.editBtns.get("step")!.classList.toggle("on", running && g.editStep);
+    document.body.dataset.mode = s.mode;
+  }
+
+  private renderInfo() {
+    if (!this.lm.shown("info") && !this.lm.editing) return;
+    const g = this.g, s = this.s;
+    const edit = s.mode === "edit";
+    let title: string;
+    let rep: ChainResult | Report | null;
+    let live = -1;
+    if (edit) {
+      if (g.editState === "editing") {
+        title = "Prediction";
+        rep = this.predict().rep;
+      } else {
+        title = "Simulation";
+        rep = g.editReport;
+        if (rep && !(rep as Report).done && g.ep) live = g.ep.chain;
+      }
+    } else {
+      title = "Last chain";
+      rep = g.report;
+      if (rep && !(rep as Report).done) live = g.p.chain;
+    }
+    const p = g.p;
+    const sig = [s.mode, title, rep ? rep.score + ":" + rep.chain + ":" + rep.garbage : "-", live, p.score, p.max_chain, p.moves,
+      p.sent, p.pending, p.all_clears, g.halted, g.m.over, g.editState, s.target_points].join("|");
+    if (sig === this.infoSig) return;
+    this.infoSig = sig;
+
+    let head = "";
+    if (!edit) {
+      head += `<div class="i-score"><span>Score</span><b>${fmt(p.score)}</b></div>`;
+    } else {
+      head += `<div class="i-score edit"><span>${g.editState === "editing" ? "Editing" : g.editState === "running" ? "Running" : "Result"}</span></div>`;
+    }
+    this.infoHead.innerHTML = head;
+
+    const shown = rep ? (live >= 0 ? rep.links.slice(0, live) : rep.links) : [];
+    const lastLink = shown[shown.length - 1];
+    let garbage = 0;
+    let body = `<div class="i-title">${title}</div>`;
+    if (edit && g.editState === "running" && !g.editReport) {
+      body += `<div class="i-none">${g.halted ? "Link 1 is next (glowing)." : "Starting…"}</div>`;
+    } else if (!rep || !rep.links.length) {
+      body += `<div class="i-none">${edit ? "Nothing pops." : "No chain yet."}</div>`;
+    } else {
+      garbage = lastLink ? lastLink.garbage : 0;
+      const total = lastLink ? lastLink.total : 0;
+      const doneAll = live < 0;
+      body += `<div class="i-sum"><b>${shown.length}</b>-chain <span>${fmt(total)} pts</span>${doneAll ? "" : ` <small>so far…</small>`}</div>`;
+      body += `<div class="i-garb">Garbage <b>${fmt(garbage)}</b>`;
+      if (doneAll) body += ` <small>(${fmt(total + rep.leftoverBefore + rep.acBonus)} ÷ ${rep.target}, ${rep.leftover} left over)</small>`;
+      body += `</div><div class="i-icons-slot"></div>`;
+      const r = rep as Report;
+      if (r.pendingBefore > 0 && doneAll) body += `<div class="i-note">Cancels ${fmt(r.offset)} of ${fmt(r.pendingBefore)} incoming</div>`;
+      if (rep.acBonus) body += `<div class="i-note">All-clear bonus +${fmt(rep.acBonus)} pts</div>`;
+      if (rep.allClear && doneAll) body += `<div class="i-note good">ALL CLEAR</div>`;
+      body += `<table class="links"><tr><th>#</th><th>Pop</th><th class="det">CP</th><th class="det">CB</th><th class="det">GB</th>` +
+        `<th class="comb">Bonus</th><th>Pts</th><th>Gb</th></tr>`;
+      for (const l of rep.links) {
+        const hidden = live >= 0 && l.n > live;
+        if (hidden) continue;
+        const groups = l.groups.map((gr) => `<span class="gc" style="color:${BLOB[gr.color]}">${gr.size}</span>`).join("+") +
+          (l.garbageCleared ? `<span class="gc6">+${l.garbageCleared}</span>` : "");
+        const cur = live >= 0 && l.n === live;
+        body += `<tr class="${cur ? "cur" : ""}"><td>${l.n}</td><td>${groups}</td><td class="det">${l.cp}</td><td class="det">${l.cb}</td>` +
+          `<td class="det">${l.gb}</td><td class="comb">${l.bonus}</td><td>${fmt(l.score)}</td><td>${fmt(l.garbage)}</td></tr>`;
+      }
+      body += `</table>`;
+    }
+    if (g.halted) body += `<div class="i-hint">Tap the board for the next link</div>`;
+    if (!edit) {
+      if (g.m.over) body += `<div class="i-hint bad">Game over: undo, edit the board, or start a new game from the menu</div>`;
+      body += `<div class="i-stats"><span>Max chain <b>${p.max_chain}</b></span><span>Pairs <b>${p.moves}</b></span>` +
+        `<span>Sent <b>${fmt(p.sent)}</b></span><span>All clears <b>${p.all_clears}</b></span>` +
+        (p.pending ? `<span class="bad">Incoming <b>${p.pending}</b></span>` : "") + `</div>`;
+    } else if (g.editState === "editing") {
+      body += `<div class="i-hint">Tap or drag on the board to paint; tapping a blob with its own colour erases it. Tap the queue to recolour pairs.</div>`;
+    }
+    this.infoBody.innerHTML = body;
+
+    // garbage icons under the garbage line
+    const slot = this.infoBody.querySelector(".i-icons-slot");
+    const show = garbage > 0 && !!slot;
+    if (slot) slot.append(this.iconCv);
+    if (show) {
+      const [ctx, w, h] = this.canvas(this.iconCv);
+      const cell = Math.min(h / 0.9, w / 7);
+      drawGarbageIndicator(ctx, { x: 0, y: (h - cell * 0.84) / 2, w: Math.min(w, cell * 7), h: cell * 0.84 }, garbage, 0, cell);
+    }
+  }
+}

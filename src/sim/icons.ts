@@ -1,0 +1,25 @@
+/** Small line icons (24 x 24, drawn in the current text colour) for the sim's buttons. */
+const P: Record<string, string> = {
+  left: `<path d="M15 5l-7 7 7 7"/>`,
+  right: `<path d="M9 5l7 7-7 7"/>`,
+  down: `<path d="M5 9l7 7 7-7"/>`,
+  hard: `<path d="M6 4l6 6 6-6"/><path d="M6 10l6 6 6-6"/><path d="M5 20.5h14"/>`,
+  ccw: `<path d="M3 4v6h6"/><path d="M3.6 15a9 9 0 1 0 2.1-9.4L3 10"/>`,
+  cw: `<path d="M21 4v6h-6"/><path d="M20.4 15a9 9 0 1 1-2.1-9.4L21 10"/>`,
+  undo: `<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>`,
+  redo: `<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>`,
+  menu: `<path d="M4 6h16M4 12h16M4 18h16"/>`,
+  run: `<path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor"/>`,
+  step: `<path d="M5 4.5l10 7.5-10 7.5z" fill="currentColor"/><path d="M19 4.5v15"/>`,
+  back: `<path d="M3 4v5h5"/><path d="M3.5 13.5A8.5 8.5 0 1 0 6 6.5L3 9"/>`,
+  gravity: `<path d="M12 3v12"/><path d="M7 10.5l5 5 5-5"/><path d="M4 20.5h16"/>`,
+  clear: `<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>`,
+  play: `<path d="M5 12h11"/><path d="M12 7l5 5-5 5"/><path d="M20 4v16"/>`,
+  eraser: `<path d="M8 20h12"/><path d="M14.5 4.5l5 5L10 19H6l-2.5-2.5z"/><path d="M9.5 9.5l5 5"/>`,
+  next: `<path d="M6 4.5l10 7.5-10 7.5z" fill="currentColor"/><path d="M19 4.5v15"/>`,
+};
+
+export function icon(name: string): string {
+  return `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"` +
+    ` stroke-linejoin="round" aria-hidden="true">${P[name] || ""}</svg>`;
+}

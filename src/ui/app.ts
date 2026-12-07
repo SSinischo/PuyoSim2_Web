@@ -56,7 +56,8 @@ export class App {
     this.ctrlBtn = h("button", { onclick: () => this.showControls(), tip: "See and change every key binding" }, "Controls");
     const top = h("div", { class: "topbar" }, h("div", { class: "brand" }, "PuyoSim", h("span", {}, "2")), tabbar,
       h("button", { onclick: () => this.showSettings(), tip: "Rules, timing, hints and recording" }, "Settings"), this.ctrlBtn,
-      h("button", { onclick: () => showHelp("About PuyoSim2", ABOUT) }, "About"));
+      h("button", { onclick: () => showHelp("About PuyoSim2", ABOUT) }, "About"),
+      h("button", { onclick: () => (location.href = "./sim.html"), tip: "Single-player sim for phones: paused play, a board editor and chain breakdowns" }, "Mobile sim"));
     root.append(top, ...this.pages);
     this.showTab(0);
     this.updateControlsButton();

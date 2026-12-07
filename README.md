@@ -33,6 +33,32 @@ Data tables built by the desktop app at start-up (Tetris opener templates and op
 <desktop>/.venv/Scripts/python tools/export_from_desktop.py <desktop repo path>
 ```
 
+## Mobile sim (`sim.html`)
+
+A single-player page for phones (laid out for an iPhone 15 Pro Max, works in any orientation and on desktop), opened
+from the main page's "Mobile sim" button, `/sim.html` or `/sim`. It loads no AI code. Source: `src/sim/`.
+
+- **Modes:** Live (real time), Paused (the pair waits until you drop it; tap a column to move it there, tap its own
+  column again to drop) and Edit (paint any cell, including the hidden row, with a colour, garbage or the eraser;
+  recolour the coming pairs by tapping the queue).
+- **Simulation:** Run plays the edited board's chain, Step stops before every link, Back returns to the board you
+  built, Play continues the game from what is shown. "Step through chains" (menu) also stops between links in Live
+  and Paused play.
+- **Info panel:** score, the chain link by link (groups popped by colour, chain power, colour and group bonus, points,
+  garbage so far), garbage generated with icons, leftover points, offset of incoming garbage and all clears. In Edit
+  mode it predicts the board's chain as you paint.
+- **Menu:** new game / restart sequence / fixed seed, colours, next pairs shown, opening 3-colour pairs, target points,
+  Tsu or Fever garbage, chain animation speed (½× to instant), fall speed, auto-repeat, display toggles, queued
+  incoming garbage for offset practice, saved positions and shareable position links (`#b=<board>&q=<pairs>`).
+- **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, edit colours, edit actions,
+  toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.
+- **Undo / redo** through placements (in Edit mode: through edits). Options, layout, the game in progress and saved
+  positions stay in the browser (localStorage). Adding the page to the Home Screen runs it full screen.
+
+The game model (`src/sim/game.ts`) drives the same `Match`/`Player` engine as the main page, so timing, scoring and
+garbage are identical; `src/sim/chain.ts` adds the link-by-link breakdown (checked against `core.resolve` in
+`tests/sim.test.ts`).
+
 ## Develop
 
 ```
