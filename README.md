@@ -36,7 +36,7 @@ Data tables built by the desktop app at start-up (Tetris opener templates and op
 ## Mobile sim (`sim.html`)
 
 A single-player page for phones (laid out for an iPhone 15 Pro Max, works in any orientation and on desktop), opened
-from the main page's "Mobile sim" button, `/sim.html` or `/sim`. It loads no AI code. Source: `src/sim/`.
+from the main page's "Mobile sim" button, `/sim.html` or `/sim`. Source: `src/sim/`.
 
 - **Modes:** Live (real time), Paused (the pair waits until you drop it; tap a column to move it there, tap its own
   column again to drop) and Edit (paint any cell, including the hidden row, with a colour, garbage or the eraser;
@@ -50,8 +50,12 @@ from the main page's "Mobile sim" button, `/sim.html` or `/sim`. It loads no AI 
 - **Menu:** new game / restart sequence / fixed seed, colours, next pairs shown, opening 3-colour pairs, target points,
   Tsu or Fever garbage, chain animation speed (½× to instant), fall speed, auto-repeat, display toggles, queued
   incoming garbage for offset practice, saved positions and shareable position links (`#b=<board>&q=<pairs>`).
-- **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, edit colours, edit actions,
-  toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.
+- **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, bot move, edit colours,
+  edit actions, toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.
+- **Bot:** the strongest search AI (Maximum) thinks about each Live/Paused position in a worker (`src/sim/bot.ts`,
+  loaded only when a bot option is on). Menu > Bot: hints on the board (off, next move, or the full plan numbered
+  1-2-3), the "Bot move" button (plays its move for the current pair at once; key B) and thinking time. Its plan
+  summary shows in the info panel.
 - **Undo / redo** through placements (in Edit mode: through edits). Options, layout, the game in progress and saved
   positions stay in the browser (localStorage). Adding the page to the Home Screen runs it full screen.
 

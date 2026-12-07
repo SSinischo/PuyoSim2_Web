@@ -4,17 +4,17 @@
 import { storage } from "../util/storage";
 import type { Mode } from "./settings";
 
-export type PanelId = "toolbar" | "board" | "queue" | "info" | "move" | "rotate" | "palette" | "editbar";
-export const PANEL_IDS: PanelId[] = ["board", "queue", "info", "move", "rotate", "palette", "editbar", "toolbar"];
+export type PanelId = "toolbar" | "board" | "queue" | "info" | "move" | "rotate" | "bot" | "palette" | "editbar";
+export const PANEL_IDS: PanelId[] = ["board", "queue", "info", "move", "rotate", "bot", "palette", "editbar", "toolbar"];
 
 export const PANEL_NAMES: Record<PanelId, string> = {
-  toolbar: "Toolbar", board: "Board", queue: "Next pairs", info: "Info", move: "Move pad", rotate: "Rotate",
+  toolbar: "Toolbar", board: "Board", queue: "Next pairs", info: "Info", move: "Move pad", rotate: "Rotate", bot: "Bot move",
   palette: "Edit colours", editbar: "Edit actions",
 };
 
 /** Modes a panel belongs to (others hide it); null = every mode. */
 export const PANEL_MODES: Record<PanelId, Mode[] | null> = {
-  toolbar: null, board: null, queue: null, info: null, move: ["live", "paused"], rotate: ["live", "paused"],
+  toolbar: null, board: null, queue: null, info: null, move: ["live", "paused"], rotate: ["live", "paused"], bot: ["live", "paused"],
   palette: ["edit"], editbar: ["edit"],
 };
 
@@ -41,7 +41,8 @@ export const DEFAULT_LAYOUTS: Record<Orient, Layout> = {
     queue: g(0.59, 0.062, 0.405, 0.15, 1),
     info: g(0.59, 0.222, 0.405, 0.44, 1),
     move: g(0.01, 0.675, 0.56, 0.315, 2),
-    rotate: g(0.585, 0.675, 0.405, 0.315, 2),
+    rotate: g(0.585, 0.675, 0.405, 0.215, 2),
+    bot: g(0.585, 0.9, 0.405, 0.09, 2),
     palette: g(0.01, 0.675, 0.98, 0.12, 2),
     editbar: g(0.01, 0.805, 0.98, 0.185, 2),
   },
@@ -51,7 +52,8 @@ export const DEFAULT_LAYOUTS: Record<Orient, Layout> = {
     move: g(0.005, 0.47, 0.33, 0.52, 2),
     board: g(0.345, 0.125, 0.31, 0.865, 1),
     queue: g(0.665, 0.125, 0.33, 0.31, 1),
-    rotate: g(0.665, 0.47, 0.33, 0.52, 2),
+    rotate: g(0.665, 0.47, 0.33, 0.38, 2),
+    bot: g(0.665, 0.865, 0.33, 0.125, 2),
     palette: g(0.005, 0.47, 0.33, 0.24, 2),
     editbar: g(0.005, 0.72, 0.33, 0.27, 2),
   },
@@ -90,6 +92,8 @@ export class LayoutManager {
   /** Which panels the editor shows: the play set (move pad, rotate) or the edit set (colours, edit actions). */
   editSet: "play" | "edit" = "play";
   onDone: (() => void) | null = null;
+  /** Panels an option turns off (the Bot move button when that option is off). */
+  hiddenByOption: (id: PanelId) => boolean = () => false;
 
   constructor(public stage: HTMLElement, public panels: Record<PanelId, HTMLElement>, public mode: () => Mode) {
     this.orient = this.currentOrient();
@@ -119,7 +123,7 @@ export class LayoutManager {
 
   shown(id: PanelId): boolean {
     const modes = PANEL_MODES[id];
-    return this.layout[id].visible && (modes === null || modes.includes(this.mode()));
+    return this.layout[id].visible && !this.hiddenByOption(id) && (modes === null || modes.includes(this.mode()));
   }
 
   /** Panel belongs to the set being edited. */
@@ -135,7 +139,7 @@ export class LayoutManager {
       place(el, gm);
       el.style.zIndex = String(gm.z);
       el.style.opacity = String(gm.opacity);
-      const editShown = gm.visible && this.inSet(id);
+      const editShown = gm.visible && this.inSet(id) && !this.hiddenByOption(id);
       el.style.display = (this.editing ? editShown : this.shown(id)) ? "" : "none";
       const ov = this.overlays.get(id)!;
       place(ov, gm);
@@ -203,7 +207,7 @@ export class LayoutManager {
     btn("Reset", () => {
       if (confirm("Reset this orientation's layout to the default?")) this.reset();
     });
-    const hidden = PANEL_IDS.filter((id) => !this.layout[id].visible && this.inSet(id));
+    const hidden = PANEL_IDS.filter((id) => !this.layout[id].visible && this.inSet(id) && !this.hiddenByOption(id));
     if (hidden.length) {
       const lab = document.createElement("div");
       lab.className = "ly-hidden";

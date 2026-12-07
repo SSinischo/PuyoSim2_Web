@@ -4,7 +4,7 @@
 import { Match, Player, PH_FALL, PH_SPAWN, PH_DROP } from "../puyo/engine";
 import { Inputs } from "../puyo/phases";
 import * as core from "../puyo/core";
-import { W, H, defaultRules, defaultTiming, makeSequence, dropFrames, Rules, Timing, Board } from "../puyo/rules";
+import { W, H, defaultRules, defaultTiming, makeSequence, dropFrames, moveIndex, MOVE_X, MOVE_ROT, Rules, Timing, Board } from "../puyo/rules";
 import { deepClone } from "../util/clone";
 import { randomSeed } from "../util/rng";
 import { analyzeChain, ChainResult, willPop, Position, boardFrom } from "./chain";
@@ -411,6 +411,27 @@ export class SimGame {
     if (!pc || this.p.phase !== PH_FALL) return [];
     const x2 = pc.x + [0, 1, 0, -1][pc.rot];
     return x2 === pc.x ? [pc.x] : [pc.x, x2];
+  }
+
+  /** Place the pair at a move index (0..21) at once: the bot's move. Returns false if it cannot be played now. */
+  playMove(move: number): boolean {
+    const m = this.m, p = this.p, pc = p.piece;
+    if (this.s.mode === "edit" || m.over || this.halted || p.phase !== PH_FALL || !pc || move < 0 || move >= 22) return false;
+    const mask = m.legalMask(0);
+    let x = MOVE_X[move], rot = MOVE_ROT[move];
+    if (!mask[move]) {
+      // a same-colour pair: the mirrored placement is the same move
+      const alt = pc.ca === pc.cc ? (rot === 2 ? moveIndex(x, 0) : rot === 3 ? moveIndex(x - 1, 1) : -1) : -1;
+      if (alt < 0 || !mask[alt]) return false;
+      x = MOVE_X[alt];
+      rot = MOVE_ROT[alt];
+    }
+    this.turnStart = { leftover: p.leftover, ac: p.all_clear, pending: p.pending };
+    this.input.reset();
+    p.planned = [x, rot];
+    p.advance();
+    this.events(m, false);
+    return true;
   }
 
   addGarbage(n: number) {

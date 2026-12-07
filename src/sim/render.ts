@@ -44,6 +44,7 @@ export interface FieldOpts {
   result?: [string, string] | null;
   pending?: boolean; // draw the incoming garbage tray
   glowFrame?: number; // clock for the pulsing pop highlight (the match clock stops between links)
+  plan?: [number, number, number][][] | null; // bot hint: where its planned placements rest, one entry per move
 }
 
 /** A field from live engine state (port of drawPlayer with the sim's options). */
@@ -64,6 +65,12 @@ export function drawField(p: Ctx, g: BoardGeo, pl: Player, frame: number, o: Fie
   else if (ph === PH_DROP) fp.cells(pl.board, { offset: dropOffsets(pl, frame) });
   else if (ph === PH_SETTLE) fp.cells(pl.board, { offset: settleOffsets(pl, frame) });
   else fp.cells(pl.board, { preview, previewGlow: pglow });
+  if (o.plan && ph === PH_FALL) {
+    const n = o.plan.length;
+    o.plan.forEach((cells, i) => {
+      for (const [col, row, colour] of cells) fp.ghost(col, row, colour, n > 1 ? String(i + 1) : null, i === 0 ? 0.95 : 0.55);
+    });
+  }
   if (ph === PH_FALL && pc) {
     if (o.ghost) {
       const hs = new Int32Array(W);

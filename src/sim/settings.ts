@@ -21,6 +21,9 @@ export interface SimSettings {
   edit_preview: boolean; // glow on what pops first while editing
   tap_move: boolean; // tap a column to move the pair there (tap its column again to drop, Paused)
   seed: number | null; // fixed sequence seed, or null for a new one each game
+  hints: string; // bot hints on the board: "off", "move" (next placement) or "plan" (its planned placements, numbered)
+  bot_button: boolean; // show the "Bot move" button
+  bot_seconds: number; // how long the bot thinks about each position
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -41,6 +44,9 @@ export const DEFAULT_SETTINGS: SimSettings = {
   edit_preview: true,
   tap_move: true,
   seed: null,
+  hints: "off",
+  bot_button: true,
+  bot_seconds: 3,
 };
 
 const KEY = "sim:settings";
@@ -53,6 +59,7 @@ export function loadSettings(): SimSettings {
   if (!["live", "paused", "edit"].includes(s.mode)) s.mode = "paused";
   s.colors = Math.max(3, Math.min(5, Math.round(s.colors)));
   s.next_visible = Math.max(0, Math.min(5, Math.round(s.next_visible)));
+  if (!["off", "move", "plan"].includes(s.hints)) s.hints = "off";
   return s;
 }
 

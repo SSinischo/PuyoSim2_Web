@@ -19,6 +19,8 @@ tap the queue to recolour the coming pairs. <b>Run</b> simulates the chain, <b>S
 <p><b>Info.</b> Each link shows the groups that pop (coloured by colour), chain power (CP), colour bonus (CB), group
 bonus (GB), its points and the garbage generated so far. Score = 10 × blobs popped × (CP + CB + GB). Garbage = chain
 score ÷ target points, with the remainder carried to the next chain.</p>
+<p><b>Bot.</b> The strongest search AI runs in the background. Turn on hints (its next move, or its whole plan
+numbered 1-2-3) in the menu, or press <b>Bot move</b> to play its move for the current pair at once.</p>
 <p><b>Undo / redo</b> step back and forth through your placements (in Edit mode: through your edits).</p>
 <p><b>Layout.</b> Menu → Customize layout: drag any panel to move it, drag its corner to resize, Hide or fade it.
 Portrait and landscape are kept separately.</p>
@@ -152,6 +154,23 @@ export function openMenu(app: SimApp, onClose: () => void) {
     s.fever = v;
     app.settingsChanged("rules");
   }), "Tsu: incoming falls after every placement");
+
+  // ---------------------------------------------------------------- bot
+  const bot = section("Bot");
+  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background, in Live and Paused play."));
+  row(bot, "Hints on the board", choices([["off", "Off"], ["move", "Next move"], ["plan", "Full plan"]], () => s.hints, (v) => {
+    s.hints = v;
+    app.settingsChanged("display");
+  }), "Dashed outlines; the plan numbers its placements 1, 2, 3");
+  row(bot, "Bot move button", toggle(() => s.bot_button, (v) => {
+    s.bot_button = v;
+    app.settingsChanged("display");
+    app.lm.apply();
+  }), "Plays the bot's move for the current pair at once (key B)");
+  row(bot, "Thinking time", choices([[1.5, "1.5 s"], [3, "3 s"], [6, "6 s"], [10, "10 s"]], () => s.bot_seconds, (v) => {
+    s.bot_seconds = v;
+    app.settingsChanged("display");
+  }), "Per position; hints sharpen while it thinks");
 
   // ---------------------------------------------------------------- speed
   const speed = section("Speed");

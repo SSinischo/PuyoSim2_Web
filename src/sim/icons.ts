@@ -16,6 +16,7 @@ const P: Record<string, string> = {
   clear: `<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/>`,
   play: `<path d="M5 12h11"/><path d="M12 7l5 5-5 5"/><path d="M20 4v16"/>`,
   eraser: `<path d="M8 20h12"/><path d="M14.5 4.5l5 5L10 19H6l-2.5-2.5z"/><path d="M9.5 9.5l5 5"/>`,
+  bot: `<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3.2" r="1"/><path d="M9 13v1.5M15 13v1.5"/><path d="M2 12.5v3M22 12.5v3"/>`,
   next: `<path d="M6 4.5l10 7.5-10 7.5z" fill="currentColor"/><path d="M19 4.5v15"/>`,
 };
 

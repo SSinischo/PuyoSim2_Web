@@ -10,7 +10,9 @@ import { icon } from "./icons";
 import { storage } from "../util/storage";
 import { boardToString } from "../puyo/core";
 import { BLOB, theme } from "../ui/draw";
-import { drawGarbageIndicator } from "../ui/board";
+import { drawGarbageIndicator, planCells } from "../ui/board";
+import { PH_FALL } from "../puyo/phases";
+import type { SimBot } from "./bot";
 
 const SAVE_KEY = "sim:game";
 const MODES: [Mode, string][] = [["live", "Live"], ["paused", "Paused"], ["edit", "Edit"]];
@@ -57,6 +59,11 @@ export class SimApp {
   private tap: { id: number; x: number; y: number } | null = null;
   private saveTimer = 0;
   private heldKeys = new Set<string>();
+  bot: SimBot | null = null; // the strongest search AI, thinking in a worker (loaded when a bot option is on)
+  private botLoading = false;
+  private botPending = false; // "Bot move" pressed; plays as soon as the bot is ready
+  private posKey = ""; // the position the player is looking at (what the bot should think about)
+  botBtn!: HTMLButtonElement;
 
   constructor(root: HTMLElement) {
     this.s = loadSettings();
@@ -77,17 +84,21 @@ export class SimApp {
     this.panels.queue.append(this.queueCv);
     this.infoHead = el("div", "i-head");
     this.iconCv = el("canvas", "i-icons");
-    this.infoBody = el("div", "i-body");
+    this.infoBody = el("div", "i-body scroll");
     this.panels.info.append(this.infoHead, this.infoBody);
     this.buildPads();
     this.buildPalette();
     this.buildEditbar();
+    this.botBtn = el("button", "botbtn", `${icon("bot")}<span>Bot move</span>`);
+    this.botBtn.addEventListener("click", () => this.botMove());
+    this.panels.bot.append(this.botBtn);
     this.fab = el("button", "fab", icon("menu"));
     this.fab.setAttribute("aria-label", "Menu");
     this.fab.addEventListener("click", () => this.openMenu());
     root.append(this.fab);
     this.lm = new LayoutManager(this.stage, this.panels, () => this.s.mode);
     this.lm.onDone = () => this.relayout();
+    this.lm.hiddenByOption = (id) => id === "bot" && !this.s.bot_button;
     this.boardInput();
     this.queueInput();
     this.keyboard();
@@ -218,6 +229,8 @@ export class SimApp {
       ["run", "run", "Run", () => this.g.run(false)],
       ["step", "step", "Step", () => this.g.run(true)],
       ["back", "back", "Back", () => this.g.back()],
+      ["undo", "undo", "Undo", () => this.g.undo()],
+      ["redo", "redo", "Redo", () => this.g.redo()],
       ["gravity", "gravity", "Drop all", () => this.g.applyGravity()],
       ["clear", "clear", "Clear", () => {
         if (confirm("Clear the whole board?")) this.g.clearBoard();
@@ -408,6 +421,7 @@ export class SimApp {
       else if (k === "p") this.setMode(this.s.mode === "live" ? "paused" : "live");
       else if (k === "n" || k === "enter") this.g.halted ? this.g.resume() : this.s.mode === "edit" && this.g.run(true);
       else if (k === "escape") this.openMenu();
+      else if (k === "b") this.botMove();
       else return;
       e.preventDefault();
     });
@@ -430,12 +444,69 @@ export class SimApp {
     this.clock += dt * 0.06;
     if (!this.menuOpen && !this.lm.editing) this.g.update(dt);
     try {
+      this.updateBot();
+    } catch (err) {
+      console.error(err);
+    }
+    try {
       this.render();
     } catch (err) {
       console.error(err);
     }
     requestAnimationFrame(this.loop);
   };
+
+  // ------------------------------------------------------------------ bot
+  private botWanted(): boolean {
+    return this.s.hints !== "off" || this.s.bot_button;
+  }
+
+  /** Keep the bot thinking about the position on screen, and play a pending "Bot move" once it is ready. */
+  private updateBot() {
+    const s = this.s, g = this.g;
+    this.posKey = "";
+    if (!this.botWanted()) {
+      this.bot?.stop();
+      this.botPending = false;
+      return;
+    }
+    if (!this.bot) {
+      if (!this.botLoading) {
+        this.botLoading = true;
+        import("./bot").then((m) => {
+          this.bot = new m.SimBot();
+          this.uiSig = "";
+        }).catch((e) => console.error("bot failed to load", e));
+      }
+      return;
+    }
+    const p = g.p;
+    if (s.mode === "edit" || g.m.over) {
+      this.bot.stop();
+      this.botPending = false;
+      return;
+    }
+    if (p.phase !== PH_FALL || !p.piece || g.halted) return;
+    const pairs = [0, 1, 2].map((k) => g.m.pair(p.pair_idx + k).join("")).join("");
+    this.posKey = [p.moves, p.pair_idx, boardToString(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0].join("|");
+    this.bot.think(this.posKey, () => g.m.observe(0), s.bot_seconds);
+    if (this.botPending && this.bot.ready()) {
+      this.botPending = false;
+      const d = this.bot.decision();
+      if (d && g.playMove(d.move)) this.queueSave();
+    }
+  }
+
+  /** The bot's current answer for the position on screen, or null. */
+  private botDecision() {
+    return this.bot && this.posKey && this.bot.key === this.posKey ? this.bot.decision() : null;
+  }
+
+  botMove() {
+    if (this.s.mode === "edit" || this.g.m.over) return;
+    this.botPending = true;
+    this.uiSig = "";
+  }
 
   private canvas(cv: HTMLCanvasElement): [CanvasRenderingContext2D, number, number] {
     const w = cv.clientWidth, h = cv.clientHeight;
@@ -476,9 +547,16 @@ export class SimApp {
         });
       } else {
         const p = g.p;
+        let plan: [number, number, number][][] | null = null;
+        const d = s.hints !== "off" ? this.botDecision() : null;
+        if (d && p.phase === PH_FALL && p.piece) {
+          let moves = s.hints === "plan" && d.plan.length && d.plan[0] === d.move ? d.plan : [d.move];
+          moves = moves.slice(0, 6);
+          plan = planCells(p.board, moves.map((_, k) => g.m.pair(p.pair_idx + k)), moves);
+        }
         drawField(ctx, this.geo, p, g.m.frame, {
           ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPops(p.board) : null, glowFrame: this.clock,
-          popup: g.popup, result: g.m.over ? ["GAME OVER", theme.BAD] : null, pending: true,
+          popup: g.popup, result: g.m.over ? ["GAME OVER", theme.BAD] : null, pending: true, plan,
         });
       }
     }
@@ -494,7 +572,9 @@ export class SimApp {
   /** Toolbar and tool states (cheap DOM updates only when something changed). */
   private renderUi() {
     const g = this.g, s = this.s;
-    const sig = [s.mode, g.canUndo(), g.canRedo(), g.halted, g.brush, g.editState, this.lm.editing, s.colors].join("|");
+    const botReady = !!this.botDecision();
+    const sig = [s.mode, g.canUndo(), g.canRedo(), g.halted, g.brush, g.editState, this.lm.editing, s.colors, this.botPending,
+      botReady, !!this.bot, g.m.over, g.p.phase === PH_FALL].join("|");
     if (sig === this.uiSig) return;
     this.uiSig = sig;
     for (const [m, b] of this.modeBtns) b.classList.toggle("on", m === s.mode);
@@ -504,9 +584,23 @@ export class SimApp {
     for (const [c, b] of this.swatches) b.classList.toggle("on", c === g.brush);
     const running = g.editState === "running";
     this.editBtns.get("back")!.disabled = g.editState === "editing";
+    this.editBtns.get("undo")!.disabled = !g.canUndo();
+    this.editBtns.get("redo")!.disabled = !g.canRedo();
+    this.botBtn.disabled = !this.bot || g.m.over;
+    this.botBtn.classList.toggle("wait", this.botPending);
+    (this.botBtn.lastChild as HTMLElement).textContent = !this.bot ? "Loading bot…" : this.botPending ? "Thinking…" : "Bot move";
     this.editBtns.get("run")!.classList.toggle("on", running && !g.editStep);
     this.editBtns.get("step")!.classList.toggle("on", running && g.editStep);
     document.body.dataset.mode = s.mode;
+  }
+
+  /** The bot's view of the position, for the info panel (empty when the bot is off). */
+  private botLine(): string {
+    if (!this.bot || !this.botWanted() || this.s.mode === "edit" || this.g.m.over) return "";
+    const d = this.botDecision();
+    const think = this.bot.thinking() && this.bot.key === this.posKey;
+    const text = d ? this.bot.text().replace(/\s{2,}/g, " · ") : this.posKey ? "" : "waiting for the next pair";
+    return `<div class="i-bot"><b>Bot (${this.bot.label})</b> ${text}${think ? " <small>thinking…</small>" : ""}</div>`;
   }
 
   private renderInfo() {
@@ -532,7 +626,7 @@ export class SimApp {
     }
     const p = g.p;
     const sig = [s.mode, title, rep ? rep.score + ":" + rep.chain + ":" + rep.garbage : "-", live, p.score, p.max_chain, p.moves,
-      p.sent, p.pending, p.all_clears, g.halted, g.m.over, g.editState, s.target_points].join("|");
+      p.sent, p.pending, p.all_clears, g.halted, g.m.over, g.editState, s.target_points, this.botLine()].join("|");
     if (sig === this.infoSig) return;
     this.infoSig = sig;
 
@@ -547,7 +641,8 @@ export class SimApp {
     const shown = rep ? (live >= 0 ? rep.links.slice(0, live) : rep.links) : [];
     const lastLink = shown[shown.length - 1];
     let garbage = 0;
-    let body = `<div class="i-title">${title}</div>`;
+    let body = edit ? "" : this.botLine();
+    body += `<div class="i-title">${title}</div>`;
     if (edit && g.editState === "running" && !g.editReport) {
       body += `<div class="i-none">${g.halted ? "Link 1 is next (glowing)." : "Starting…"}</div>`;
     } else if (!rep || !rep.links.length) {
@@ -587,6 +682,8 @@ export class SimApp {
       body += `<div class="i-hint">Tap or drag on the board to paint; tapping a blob with its own colour erases it. Tap the queue to recolour pairs.</div>`;
     }
     this.infoBody.innerHTML = body;
+    // follow a chain while it plays
+    if (live >= 0) this.infoBody.scrollTop = this.infoBody.scrollHeight;
 
     // garbage icons under the garbage line
     const slot = this.infoBody.querySelector(".i-icons-slot");

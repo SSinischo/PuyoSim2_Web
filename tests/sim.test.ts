@@ -173,6 +173,20 @@ describe("sim game", () => {
     expect(g.p.score).toBe(360);
   });
 
+  it("plays a move index at once (the bot's move)", () => {
+    const g = new SimGame(settings({ mode: "paused", chain_speed: 0 }));
+    const [a, c] = g.m.pair(0);
+    expect(g.playMove(6 + 4)).toBe(true); // axis in column 4, partner to its right
+    runFrames(g, 3);
+    expect(g.p.moves).toBe(1);
+    expect(g.p.board[4 * H]).toBe(a);
+    expect(g.p.board[5 * H]).toBe(c);
+    expect(g.p.phase).toBe(PH_FALL);
+    expect(g.playMove(99)).toBe(false);
+    g.setMode("edit");
+    expect(g.playMove(0)).toBe(false);
+  });
+
   it("saves and restores a game", () => {
     const g = new SimGame(settings({ mode: "paused", chain_speed: 0 }));
     for (let i = 0; i < 3; i++) {
