@@ -157,7 +157,7 @@ export function openMenu(app: SimApp, onClose: () => void) {
 
   // ---------------------------------------------------------------- bot
   const bot = section("Bot");
-  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background in Live and Paused play, until you place the pair. In this single-player mode it only builds: it fires its chain only when every other move would top out."));
+  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background in Live and Paused play, until you place the pair. In this single-player mode it keeps building the chain as high as it can, and fires it once every building move would wreck it or top out."));
   row(bot, "Hints on the board", choices([["off", "Off"], ["move", "Next move"], ["plan", "Full plan"]], () => s.hints, (v) => {
     s.hints = v;
     app.settingsChanged("display");

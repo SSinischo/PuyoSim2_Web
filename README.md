@@ -52,11 +52,15 @@ from the main page's "Mobile sim" button, `/sim.html` or `/sim`. Source: `src/si
   incoming garbage for offset practice, saved positions and shareable position links (`#b=<board>&q=<pairs>`).
 - **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, bot move, edit colours,
   edit actions, toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.
-- **Bot:** Maximum's search as a solo builder (`SIM_PRESETS.solo` in `src/ai/search.ts`: `build_only`, `endless`)
-  thinks about each Live/Paused position in a worker (`src/sim/bot.ts`, loaded only when a bot option is on), sampling
-  more futures until the pair is placed. It ignores garbage and never fires by choice: it builds without popping as
-  long as some building move survives most sampled futures, and fires its biggest chain only when every building move
-  tops out. Menu > Bot: hints on the board (off, next move, or the full plan numbered 1-2-3) and the "Bot move"
+- **Bot:** Maximum's search as a solo builder (`SIM_PRESETS.solo` in `src/ai/search.ts`: `build_only`, `keep_fire`,
+  `endless`) thinks about each Live/Paused position in a worker (`src/sim/bot.ts`, loaded only when a bot option is
+  on), sampling more futures until the pair is placed. It ignores garbage and builds without popping as long as the
+  chain can still grow. For each building move it averages, over the sampled futures, the chain that move still holds
+  (nothing where it tops out). Once no building move is expected to add at least ~10% to the chain it can fire now,
+  i.e. building on near the top would only risk it, it fires. Once the chain has 4+ links it only plays moves that keep
+  85% of it (or set up a fire with the visible pairs), the least damaging one if none does, and when every building
+  move tops out it fires the bigger of what pops now and what the visible pairs set up. Menu > Bot: hints on the board
+  (off, next move, or the full plan numbered 1-2-3) and the "Bot move"
   button (plays its move for the current pair at once; key B). Its plan and sample count show in the info panel.
 - **Undo / redo** through placements (in Edit mode: through edits). Options, layout, the game in progress and saved
   positions stay in the browser (localStorage). Adding the page to the Home Screen runs it full screen.

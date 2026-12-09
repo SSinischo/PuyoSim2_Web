@@ -39,15 +39,21 @@ describe("solo builder bot", () => {
     expect(s.best()!.work).toBeGreaterThan(30);
   });
 
-  it("keeps building and fires only when forced", () => {
+  it("keeps building, and fires before building would ruin the chain", () => {
     // a lighter search with the same policy, so the test runs quickly
     const p = makePreset({ ...SIM_PRESETS.solo, key: "t", label: "t", width: 24, depth: 7, futures: 3, endless: false });
+    const res: Record<number, ReturnType<typeof firstChain>> = {};
     for (const seed of [11, 12]) {
-      const r = firstChain(new SearchAI(p, seed), seed, 4);
+      const r = res[seed] = firstChain(new SearchAI(p, seed), seed, 4);
       console.log(`seed ${seed}: first chain ${r.chain} after ${r.moves} pairs`);
       expect(r.alive).toBe(true);
       expect(r.intents.slice(0, -1).every((i) => i === "build")).toBe(true);
-      expect(r.chain).toBeGreaterThanOrEqual(6);
+      expect(r.chain).toBeGreaterThanOrEqual(10);
     }
-  }, 120000);
+    // seed 11 without the rule: builds on past the point of no return, loses the top of the chain, fires an 8
+    const off = firstChain(new SearchAI({ ...p, keep_fire: 0 }, 11), 11, 4);
+    const on = res[11];
+    console.log(`seed 11: ${off.chain}-chain building on, ${on.chain}-chain firing in time`);
+    expect(on.chain).toBeGreaterThan(off.chain);
+  }, 240000);
 });

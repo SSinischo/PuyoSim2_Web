@@ -72,6 +72,9 @@ export interface Preset {
   /** Never fire by choice: build (without popping) as long as some building move survives; fire only when every
    * building move tops out. For single-player practice, where nothing else matters. */
   build_only: boolean;
+  /** With build_only: fire the main chain (2+ links) once it is worth more than this fraction of what any building
+   * move is expected to keep (averaged over sampled futures, a future that tops out keeping nothing). 0 = off. */
+  keep_fire: number;
   /** Keep sampling futures until the session is dropped (thinking continuously), instead of stopping at a count. */
   endless: boolean;
 }
@@ -82,7 +85,7 @@ export function makePreset(o: Partial<Preset> & { key: string; label: string }):
     noise: 0, blunder: 0, variety: 0, counter: true, kill: true, crowd: 56, verify: false, resp_width: 20,
     resp_samples: 3, garbage_sim: false, all_clear_value: 0, absorb_rows: 0, followup: false, crush_moves: 0,
     crush_garbage: 12, ac_caution: 0, harass_min: 6, harass_max_chain: 3, openers: [], opener_value: 150,
-    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, build_only: false, endless: false, ...o,
+    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, build_only: false, keep_fire: 0, endless: false, ...o,
   };
 }
 
@@ -122,10 +125,15 @@ export const PRESETS: Record<string, Preset> = Object.fromEntries([
 export const SIM_PRESETS: Record<string, Preset> = {
   solo: makePreset({
     ...PRESETS.max, key: "solo", label: "Maximum, solo builder",
-    about: "Maximum's search that keeps building and thinks until you move; fires only when every building move tops out.",
-    build_only: true, endless: true,
+    about: "Maximum's search that keeps building as long as the chain can grow and thinks until you move; fires once "
+      + "building would cost the chain more than it adds.",
+    build_only: true, keep_fire: 0.9, endless: true,
   }),
 };
+
+/** build_only + keep_fire: a chain of this many links is protected, and a move must keep this share of its score. */
+const KEEP_MIN_CHAIN = 4;
+const KEEP_RATIO = 0.85;
 
 /** How many futures an endless session samples at most (memory bound, about half an hour of thinking). */
 const ENDLESS_FUTURES = 20000;
@@ -233,6 +241,7 @@ export class SearchSession implements Session {
   futFires: Float64Array[] = [];
   futDead = new Float64Array(22);
   futDeadAll = new Float64Array(22); // futures in which the move tops out
+  futKeep = new Float64Array(22); // chain value the move still holds at the end of each future (0 when it tops out)
 
   futCnt = new Float64Array(22);
   deadline = 0;
@@ -469,6 +478,7 @@ export class SearchSession implements Session {
         this.futCnt[m]++;
         if (this.gdrop !== null && val[m] <= sc.DEAD_VAL + 1) this.futDead[m]++;
         if (val[m] <= sc.DEAD_VAL + 1) this.futDeadAll[m]++;
+        else this.futKeep[m] += Math.max(bm.pot[m * 3], later[m]);
       }
       this.futFire[m] += later[m];
     }
@@ -585,13 +595,33 @@ export class SearchSession implements Session {
     }
     let bestBuild: number | null = build.length ? argmaxBy(build, (m) => bval[m]) : null;
     if (p.build_only) {
-      // keep building: prefer moves that pop nothing, among those that survive most sampled futures
+      // keep building, among the moves that survive most sampled futures
       const deadFrac = (m: number) => this.nFut > 0 ? this.futDeadAll[m] / Math.max(1, this.futCnt[m])
         : vis.val[m] <= sc.DEAD_VAL + 1 ? 1 : 0;
-      const alive = build.filter((m) => deadFrac(m) < 0.5);
-      const quiet = alive.filter((m) => rc[m] === 0);
-      build = quiet.length ? quiet : alive;
+      let pool = build.filter((m) => deadFrac(m) < 0.5);
+      // don't break a real chain: only moves that keep most of it (or set up a fire with the pairs in view). Sampled
+      // futures know their pairs, so they rebuild a broken chain too easily to be trusted with this.
+      if (p.keep_fire > 0 && this.curPot[1] >= KEEP_MIN_CHAIN && pool.length) {
+        const hold = (m: number) => Math.max(R.pot[m * 3], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
+        const held = pool.filter((m) => hold(m) >= KEEP_RATIO * this.curPot[0]);
+        if (held.length) pool = held;
+        else {
+          // every move damages it: limit the damage (and fire below if what pops now is worth more than what is left)
+          let most = 0;
+          for (const m of pool) most = Math.max(most, hold(m));
+          pool = pool.filter((m) => hold(m) >= KEEP_RATIO * most);
+        }
+      }
+      // then prefer moves that pop nothing
+      const quiet = pool.filter((m) => rc[m] === 0);
+      build = quiet.length ? quiet : pool;
       bestBuild = build.length ? argmaxBy(build, (m) => bval[m]) : null;
+    }
+    // what each building move is expected to still hold later: the chain it keeps, or 0 where it tops out
+    const keep = new Float64Array(22);
+    for (let m = 0; m < 22; m++) {
+      if (this.nFut > 0) keep[m] = this.futKeep[m] / Math.max(1, this.futCnt[m]);
+      else keep[m] = vis.val[m] <= sc.DEAD_VAL + 1 ? 0 : Math.max(bpot[m], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
     }
 
     const fire = (opt: Opt, intent: string, note: string): Decision => {
@@ -759,7 +789,15 @@ export class SearchSession implements Session {
     }
 
     // -- big enough, or cannot realistically grow
-    if (waiting || p.build_only) {
+    if (p.build_only) {
+      // build as high as it can, but fire before building costs the chain more than it adds
+      if (p.keep_fire > 0 && bestNow !== null && bestNow[2] >= 2 && bestBuild !== null) {
+        let expKeep = 0;
+        for (const m of build) expKeep = Math.max(expKeep, keep[m]);
+        if (bestNow[1] >= p.keep_fire * expKeep)
+          return fire(bestNow, "fire", `building would lose the chain (keeps ${Math.trunc(expKeep).toLocaleString("en-US")} pts at best)`);
+      }
+    } else if (waiting) {
       // keep extending
     } else if (bestNow !== null && bestNow[2] >= 2) {
       if (p.fire_score && bestNow[1] >= p.fire_score && mayFire(bestNow)) return fire(bestNow, "fire", "chain is big enough for this style");
@@ -793,8 +831,11 @@ export class SearchSession implements Session {
 
     // -- build
     if (bestBuild === null) {
-      if (bestNow !== null) return fire(bestNow, "fire", p.build_only ? "every building move tops out" : "no safe building move");
-      if (p.build_only && bestLater !== null) return fire(bestLater, "fire", "every building move tops out");
+      if (p.build_only) {
+        // forced: the bigger of popping now and the fire set up with the pairs in view
+        const cand = bestNow !== null && (bestLater === null || bestNow[1] >= bestLater[1]) ? bestNow : bestLater;
+        if (cand !== null) return fire(cand, "fire", "every building move tops out");
+      } else if (bestNow !== null) return fire(bestNow, "fire", "no safe building move");
       const m = argmaxBy(safe, (mm) => R.evalv[mm]);
       return makeDecision({ move: m, intent: "survive", plan: [m], work, source, note: "no good move" });
     }
