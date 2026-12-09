@@ -490,11 +490,8 @@ export class SimApp {
     const pairs = [0, 1, 2].map((k) => g.m.pair(p.pair_idx + k).join("")).join("");
     this.posKey = [p.moves, p.pair_idx, boardToString(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0].join("|");
     this.bot.think(this.posKey, () => g.m.observe(0));
-    if (this.botPending && this.bot.ready()) {
-      this.botPending = false;
-      const d = this.bot.decision();
-      if (d && g.playMove(d.move)) this.queueSave();
-    }
+    // "Bot move" pressed before the bot had any answer for this pair: play its first answer as soon as it arrives
+    if (this.botPending && this.botDecision()) this.playBotNow();
   }
 
   /** The bot's current answer for the position on screen, or null. */
@@ -502,10 +499,19 @@ export class SimApp {
     return this.bot && this.posKey && this.bot.key === this.posKey ? this.bot.decision() : null;
   }
 
+  /** Play the bot's best move so far at once; its search for this position stops as the position changes. */
   botMove() {
     if (this.s.mode === "edit" || this.g.m.over) return;
-    this.botPending = true;
+    if (this.botDecision()) this.playBotNow();
+    else this.botPending = true;
     this.uiSig = "";
+  }
+
+  private playBotNow() {
+    const d = this.botDecision();
+    this.botPending = false;
+    this.uiSig = "";
+    if (d && this.g.playMove(d.move)) this.queueSave();
   }
 
   private canvas(cv: HTMLCanvasElement): [CanvasRenderingContext2D, number, number] {
