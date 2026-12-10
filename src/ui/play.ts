@@ -27,7 +27,7 @@ const GAME_HELP = `<p><b>Player 1 / Player 2.</b> First choose what the seat pla
 each other: Tetris attacks reach a Puyo field as nuisance and Puyo attacks reach a Tetris field as garbage lines. Only
 one seat can be human (there is one keyboard); if you pick a combination that cannot be played, the other seat changes
 and says so.</p>
-<p>Falling blocks: hold with C or Shift, hard drop with Space, rotate with Up/X and Z.</p>
+<p>Keys (change them in Controls): A / D move, Left / Right rotate, S soft drop, W hard drop, Shift hold (falling blocks), Space plays the suggested move.</p>
 <p><b>Speed</b> scales the whole game. <b>Untimed</b> stops your pieces from falling on their own, so the game waits for
 you (it starts a new game). <b>Turn ratio</b> sets how many pieces the AI places per piece you place in untimed mode.
 <b>On pop</b> sets how many extra moves the AI gets per Puyo chain pop, or lets it build at full speed while your puyos

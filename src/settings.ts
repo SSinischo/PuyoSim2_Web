@@ -6,14 +6,14 @@ import { crc32 } from "./util/rng";
 import type { Game } from "./types";
 
 export const CONTROLS: [string, string, string[]][] = [
-  ["left", "Move left", ["ArrowLeft", "a"]],
-  ["right", "Move right", ["ArrowRight", "d"]],
-  ["down", "Soft drop", ["ArrowDown", "s"]],
-  ["cw", "Rotate clockwise", ["ArrowUp", "x"]],
-  ["ccw", "Rotate counter-clockwise", ["z"]],
-  ["hard", "Instant drop (falling blocks; Puyo when enabled)", [" "]],
-  ["hold", "Hold piece (falling blocks)", ["c", "Shift"]],
-  ["hint", "Play the suggested move", ["Enter", "Tab"]],
+  ["left", "Move left", ["a"]],
+  ["right", "Move right", ["d"]],
+  ["down", "Soft drop", ["s"]],
+  ["cw", "Rotate clockwise", ["ArrowRight"]],
+  ["ccw", "Rotate counter-clockwise", ["ArrowLeft"]],
+  ["hard", "Instant drop (falling blocks; Puyo when enabled)", ["w"]],
+  ["hold", "Hold piece (falling blocks)", ["Shift"]],
+  ["hint", "Play the suggested move", [" "]],
   ["toggle_hints", "Hints on/off", ["h"]],
   ["toggle_plan", "Plan preview on/off", ["g"]],
   ["toggle_trigger", "Chain trigger view on/off", ["t"]],
@@ -29,6 +29,10 @@ export const CONTROLS: [string, string, string[]][] = [
 ];
 export const CONTROL_SLOTS = 2;
 export const PLAY_ACTIONS = ["left", "right", "down", "cw", "ccw", "hard", "hold"];
+/** Bumped when defaults change in a way saved settings should pick up once (see Settings.load). */
+export const SETTINGS_VERSION = 2;
+/** Actions whose default keys changed in version 2 (A/D move, Left/Right rotate, W/S drop, Shift hold, Space hint). */
+const V2_KEY_ACTIONS = [...PLAY_ACTIONS, "hint"];
 
 export const HUMAN = "human";
 export const NOBODY = "none";
@@ -62,6 +66,7 @@ export interface SettingsData {
   das_delay: number;
   das_repeat: number;
   controls: Record<string, string[]>;
+  settings_version: number;
 }
 
 export function defaults(): SettingsData {
@@ -82,9 +87,9 @@ export function defaults(): SettingsData {
     untimed: false,
     untimed_ai_moves: 1.0,
     untimed_pop_moves: 0.0,
-    hints: true,
+    hints: false,
     hint_source: "search:strong",
-    hint_plan: true,
+    hint_plan: false,
     hint_seconds: 4.0,
     trigger_view: true,
     log_detail: 2,
@@ -92,6 +97,7 @@ export function defaults(): SettingsData {
     das_delay: 8,
     das_repeat: 2,
     controls: Object.fromEntries(CONTROLS.map(([a, , keys]) => [a, [...keys]])),
+    settings_version: SETTINGS_VERSION,
   };
 }
 
@@ -169,6 +175,18 @@ export class Settings {
     const raw = storage.get<any>("settings", null);
     this.d = raw ? merge(defaults(), raw) : defaults();
     this.d.controls = { ...defaults().controls, ...(raw?.controls || {}) };
+    if (raw && !(Number(raw.settings_version) >= 2)) {
+      // saved before version 2: take the new play keys and the hints / plan preview off by default
+      const def = defaults();
+      for (const a of V2_KEY_ACTIONS) this.d.controls[a] = [...def.controls[a]];
+      const taken = new Set(V2_KEY_ACTIONS.flatMap((a) => def.controls[a]));
+      for (const [a, keys] of Object.entries(this.d.controls))
+        if (!V2_KEY_ACTIONS.includes(a)) this.d.controls[a] = keys.filter((k) => !taken.has(k.length === 1 ? k.toLowerCase() : k));
+      this.d.hints = def.hints;
+      this.d.hint_plan = def.hint_plan;
+      this.d.settings_version = SETTINGS_VERSION;
+      this.save();
+    }
   }
   save() {
     storage.set("settings", this.d);
