@@ -38,6 +38,11 @@ Data tables built by the desktop app at start-up (Tetris opener templates and op
 A single-player page for phones (laid out for an iPhone 15 Pro Max, works in any orientation and on desktop), opened
 from the main page's "Mobile sim" button, `/sim.html` or `/sim`. Source: `src/sim/`.
 
+On phones and tablets it is the only page: `index.html` sends them to `sim.html` before the full app loads (an inline
+script; the same test is `isMobile()` in `src/util/device.ts`: a mobile user agent, iPadOS, or touch without hover).
+On the first visit there a note (`src/sim/notice.ts`) says the desktop version has more, and the menu's link to the
+main page is replaced by the same note.
+
 - **Modes:** Live (real time), Paused (the pair waits until you drop it; tap a column to move it there, tap its own
   column again to drop) and Edit (paint any cell, including the hidden row, with a colour, garbage or the eraser;
   recolour the coming pairs by tapping the queue).

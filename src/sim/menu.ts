@@ -2,6 +2,8 @@
  * editor and help. */
 import type { SimApp } from "./app";
 import { storage } from "../util/storage";
+import { isMobile } from "../util/device";
+import { DESKTOP_FEATURES } from "./notice";
 import { encodePosition, decodePosition, Position } from "./chain";
 
 interface SavedPos {
@@ -300,7 +302,10 @@ export function openMenu(app: SimApp, onClose: () => void) {
   h.innerHTML = HELP;
   help.append(h);
   const links = el("div", "sh-note");
-  links.innerHTML = `The full PuyoSim2 (versus play, AIs, replays) is at <a href="./">the main page</a>.`;
+  // phones and tablets are always sent back here from the main page, so they get no link to it
+  links.innerHTML = isMobile()
+    ? `There's more on desktop: open this site in a computer's browser for ${DESKTOP_FEATURES}.`
+    : `The full PuyoSim2 (versus play, AIs, replays) is at <a href="./">the main page</a>.`;
   help.append(links);
 
   document.body.append(back);

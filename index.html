@@ -6,6 +6,20 @@
     <meta name="description" content="PuyoSim2: a chain-battle puzzle and falling-block simulator with search AIs, hints and replays." />
     <title>PuyoSim2</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <script>
+      // phones and tablets get only the mobile sim (same test and path as src/util/device.ts)
+      (function () {
+        try {
+          var ua = navigator.userAgent;
+          var mobile = /Android|iPhone|iPad|iPod|Mobi/i.test(ua) ||
+            (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ||
+            matchMedia("(hover: none) and (pointer: coarse)").matches;
+          if (!mobile) return;
+          var p = location.pathname, page = /\/(index\.html|sim\/?)?$/i;
+          location.replace((page.test(p) ? p.replace(page, "/sim.html") : "/sim.html") + location.hash);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>
