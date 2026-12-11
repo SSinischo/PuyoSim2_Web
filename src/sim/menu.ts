@@ -2,7 +2,7 @@
  * editor and help. */
 import type { SimApp } from "./app";
 import { storage } from "../util/storage";
-import { isMobile } from "../util/device";
+import { isMobile, isTablet, switchToPcView } from "../util/device";
 import { DESKTOP_FEATURES } from "./notice";
 import { encodePosition, decodePosition, Position } from "./chain";
 
@@ -23,6 +23,8 @@ bonus (GB), its points and the garbage generated so far. Score = 10 × blobs pop
 score ÷ target points, with the remainder carried to the next chain.</p>
 <p><b>Bot.</b> The strongest search AI runs in the background. Turn on hints (its next move, or its whole plan
 numbered 1-2-3) in the menu, or press <b>Bot move</b> to play its move for the current pair at once.</p>
+<p><b>Keyboard.</b> A / D move, Left / Right rotate, S moves down, W drops, Space plays the bot's move. Also Backspace
+or U undo, Y redo, P Live / Paused, E Edit, N or Enter next link, Esc menu.</p>
 <p><b>Undo / redo</b> step back and forth through your placements (in Edit mode: through your edits).</p>
 <p><b>Layout.</b> Menu → Customize layout: drag any panel to move it, drag its corner to resize, Hide or fade it.
 Portrait and landscape are kept separately.</p>
@@ -302,11 +304,19 @@ export function openMenu(app: SimApp, onClose: () => void) {
   h.innerHTML = HELP;
   help.append(h);
   const links = el("div", "sh-note");
-  // phones and tablets are always sent back here from the main page, so they get no link to it
-  links.innerHTML = isMobile()
-    ? `There's more on desktop: open this site in a computer's browser for ${DESKTOP_FEATURES}.`
-    : `The full PuyoSim2 (versus play, AIs, replays) is at <a href="./">the main page</a>.`;
-  help.append(links);
+  // phones are always sent back here from the main page, so they get no link to it; tablets can switch to the PC view
+  if (isTablet()) {
+    links.textContent = `The PC view (the PC button in the toolbar) has ${DESKTOP_FEATURES}. It works best with a keyboard.`;
+    help.append(links, button("Switch to PC view", () => {
+      app.saveNow();
+      switchToPcView();
+    }));
+  } else {
+    links.innerHTML = isMobile()
+      ? `There's more on desktop: open this site in a computer's browser for ${DESKTOP_FEATURES}.`
+      : `The full PuyoSim2 (versus play, AIs, replays) is at <a href="./">the main page</a>.`;
+    help.append(links);
+  }
 
   document.body.append(back);
 }

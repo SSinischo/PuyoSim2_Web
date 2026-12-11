@@ -27,6 +27,7 @@ button.danger { color: var(--bad); }
 .tb-btn { height: 100%; aspect-ratio: 1.15; display: grid; place-items: center; font-size: 46cqh; background: #1a202c;
   border-radius: 22cqh; flex: none; }
 .tb-btn.next { color: var(--warn); border-color: var(--warn); }
+.tb-btn.pc { font-size: 34cqh; font-weight: 700; letter-spacing: .02em; color: var(--ink2); }
 .seg { flex: 1; height: 100%; display: flex; background: #11161f; border: 1px solid var(--line2); border-radius: 22cqh;
   padding: 5cqh; gap: 4cqh; min-width: 0; }
 .seg button { flex: 1; border: 0; background: transparent; color: var(--ink2); border-radius: 16cqh; font-weight: 600;

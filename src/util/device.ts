@@ -1,6 +1,8 @@
-/** Phones and tablets: touch as the main input and no hover. On these the site offers only the mobile sim.
- * index.html runs the same test and redirect inline (so a phone is sent to sim.html before the full app's code
- * loads): keep the two in step. */
+import { storage } from "./storage";
+
+/** Phones and tablets: touch as the main input and no hover. On these the site offers the mobile sim, unless a tablet
+ * chose the PC view. index.html runs the same tests and redirect inline (so a phone is sent to sim.html before the full
+ * app's code loads): keep the two in step. */
 export function isMobile(): boolean {
   try {
     const ua = navigator.userAgent;
@@ -10,6 +12,38 @@ export function isMobile(): boolean {
   } catch {
     return false;
   }
+}
+
+/** Tablets (iPad, Android tablets, other touch screens at least 600 px on the short side): they may switch to the PC
+ * view, the full app, which suits them with a keyboard attached. */
+export function isTablet(): boolean {
+  try {
+    const ua = navigator.userAgent;
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return true;
+    if (/Android/i.test(ua) && !/Mobile/i.test(ua)) return true;
+    if (/iPhone|iPod/i.test(ua)) return false;
+    return isMobile() && Math.min(screen.width, screen.height) >= 600;
+  } catch {
+    return false;
+  }
+}
+
+/** Stored as "puyosim2:pc-view" (index.html reads it under that name): a tablet chose the full app. */
+export const PC_VIEW_KEY = "pc-view";
+
+export function pcViewChosen(): boolean {
+  return storage.get<boolean>(PC_VIEW_KEY, false) === true;
+}
+
+/** Whether this device should get the mobile sim instead of the full app. */
+export function wantsSim(): boolean {
+  return isMobile() && !(pcViewChosen() && isTablet());
+}
+
+/** Tablet only: open the full app and keep opening it on later visits. */
+export function switchToPcView() {
+  storage.set(PC_VIEW_KEY, true);
+  location.href = "./";
 }
 
 /** The mobile sim page's path next to the main page: "/" or "/index.html" or "/sim" -> "/sim.html" (in the same

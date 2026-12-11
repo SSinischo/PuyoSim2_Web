@@ -7,7 +7,7 @@
     <title>PuyoSim2</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <script>
-      // phones and tablets get only the mobile sim (same test and path as src/util/device.ts)
+      // phones and tablets get the mobile sim, unless a tablet chose the PC view (same tests and path as src/util/device.ts)
       (function () {
         try {
           var ua = navigator.userAgent;
@@ -15,6 +15,10 @@
             (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ||
             matchMedia("(hover: none) and (pointer: coarse)").matches;
           if (!mobile) return;
+          var tablet = /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ||
+            (/Android/i.test(ua) && !/Mobile/i.test(ua)) ||
+            (!/iPhone|iPod/i.test(ua) && Math.min(screen.width, screen.height) >= 600);
+          if (tablet && localStorage.getItem("puyosim2:pc-view") === "true") return;
           var p = location.pathname, page = /\/(index\.html|sim\/?)?$/i;
           location.replace((page.test(p) ? p.replace(page, "/sim.html") : "/sim.html") + location.hash);
         } catch (e) {}

@@ -8,6 +8,7 @@ import { analyzeChain, firstPops, ChainResult, decodePosition } from "./chain";
 import { openMenu } from "./menu";
 import { icon } from "./icons";
 import { storage } from "../util/storage";
+import { isTablet, switchToPcView } from "../util/device";
 import { boardToString } from "../puyo/core";
 import { BLOB, theme } from "../ui/draw";
 import { drawGarbageIndicator, planCells } from "../ui/board";
@@ -152,6 +153,17 @@ export class SimApp {
     this.redoBtn.setAttribute("aria-label", "Redo");
     this.redoBtn.addEventListener("click", () => this.g.redo());
     t.append(menu, seg, this.nextBtn, this.undoBtn, this.redoBtn);
+    if (isTablet()) {
+      // tablets (an iPad with a keyboard, say) can switch to the full app
+      const pc = el("button", "tb-btn pc", "PC");
+      pc.setAttribute("aria-label", "Switch to the PC view");
+      pc.title = "Switch to the PC view: the full app with versus play, Tetris and the AIs (best with a keyboard)";
+      pc.addEventListener("click", () => {
+        this.saveNow();
+        switchToPcView();
+      });
+      t.append(pc);
+    }
   }
 
   private holdButton(b: HTMLButtonElement, action: string) {
@@ -397,19 +409,20 @@ export class SimApp {
   }
 
   private keyboard() {
-    const map: Record<string, string> = {
-      ArrowLeft: "left", ArrowRight: "right", ArrowDown: "down", ArrowUp: "hard", " ": "hard", z: "ccw", Z: "ccw",
-      a: "ccw", A: "ccw", x: "cw", X: "cw", d: "cw", D: "cw",
-    };
+    // the same default keys as the full app's Controls (settings.ts): A / D move, Left / Right rotate, S soft drop,
+    // W drop, Space plays the bot's move; letters match in either case
+    const map: Record<string, string> = { a: "left", d: "right", s: "down", w: "hard", ArrowLeft: "ccw", ArrowRight: "cw" };
+    const keyOf = (e: KeyboardEvent) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
     window.addEventListener("keydown", (e) => {
       if (this.menuOpen || this.lm.editing || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement;
       if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
-      const act = map[e.key];
+      const key = keyOf(e);
+      const act = map[key];
       if (act) {
         e.preventDefault();
-        if (e.repeat || this.heldKeys.has(e.key)) return;
-        this.heldKeys.add(e.key);
+        if (e.repeat || this.heldKeys.has(key)) return;
+        this.heldKeys.add(key);
         this.press(act);
         return;
       }
@@ -421,14 +434,15 @@ export class SimApp {
       else if (k === "p") this.setMode(this.s.mode === "live" ? "paused" : "live");
       else if (k === "n" || k === "enter") this.g.halted ? this.g.resume() : this.s.mode === "edit" && this.g.run(true);
       else if (k === "escape") this.openMenu();
-      else if (k === "b") this.botMove();
+      else if (k === "b" || k === " ") this.botMove();
       else return;
       e.preventDefault();
     });
     window.addEventListener("keyup", (e) => {
-      const act = map[e.key];
+      const key = keyOf(e);
+      const act = map[key];
       if (!act) return;
-      this.heldKeys.delete(e.key);
+      this.heldKeys.delete(key);
       this.release(act);
     });
     window.addEventListener("blur", () => {

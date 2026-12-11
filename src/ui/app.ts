@@ -8,6 +8,8 @@ import { showSettings } from "./settingsDialog";
 import { showControls, normKey } from "./controls";
 import { h, installTooltips, showHelp } from "./dom";
 import type { PersonalityKind } from "../ai/personality";
+import { storage } from "../util/storage";
+import { PC_VIEW_KEY, isTablet } from "../util/device";
 
 const ABOUT = `<p><b>PuyoSim2</b> is a trainer for 6x12 four-colour chain-battle puzzle play and a falling-block game with the
 rules and timing of Puyo Puyo Tetris 2. The two games play each other: each seat plays Puyo or Tetris, against you or any
@@ -57,12 +59,18 @@ export class App {
     const top = h("div", { class: "topbar" }, h("div", { class: "brand" }, "PuyoSim", h("span", {}, "2")), tabbar,
       h("button", { onclick: () => this.showSettings(), tip: "Rules, timing, hints and recording" }, "Settings"), this.ctrlBtn,
       h("button", { onclick: () => showHelp("About PuyoSim2", ABOUT) }, "About"),
-      h("button", { onclick: () => (location.href = "./sim.html"), tip: "Single-player sim for phones: paused play, a board editor and chain breakdowns" }, "Mobile sim"));
+      h("button", { onclick: () => this.openSim(), tip: isTablet() ? "Back to the mobile view (the touch sim)" : "Single-player sim for phones: paused play, a board editor and chain breakdowns" }, isTablet() ? "Mobile view" : "Mobile sim"));
     root.append(top, ...this.pages);
     this.showTab(0);
     this.updateControlsButton();
     window.addEventListener("keydown", (e) => this.onKey(e, true));
     window.addEventListener("keyup", (e) => this.onKey(e, false));
+  }
+
+  /** The mobile sim. On a tablet in the PC view this also ends the PC view, so the site opens the sim again. */
+  openSim() {
+    if (isTablet()) storage.remove(PC_VIEW_KEY);
+    location.href = "./sim.html";
   }
 
   showTab(i: number) {
