@@ -1,6 +1,7 @@
 /** Screen layout of Tetris Lab: every panel's position, size, visibility and opacity as fractions of the
  * safe screen area, kept separately for portrait and landscape, with drag/resize/hide/fade editor. */
 import { storage } from "../util/storage";
+import { isPcLayout } from "../util/device";
 import { fitGrid } from "../sim/layout";
 import type { TLabMode } from "./settings";
 
@@ -23,16 +24,16 @@ export interface TPanelGeom {
   x: number; y: number; w: number; h: number; visible: boolean; opacity: number; z: number;
 }
 export type TLayout = Record<TPanelId, TPanelGeom>;
-export type Orient = "port" | "land";
+export type Orient = "port" | "land" | "pc";
 
-const g = (x: number, y: number, w: number, h: number, z = 1): TPanelGeom => ({ x, y, w, h, visible: true, opacity: 1, z });
+const g = (x: number, y: number, w: number, h: number, z = 1, visible = true): TPanelGeom => ({ x, y, w, h, visible, opacity: 1, z });
 
 export const DEFAULT_TLAYOUTS: Record<Orient, TLayout> = {
   port: {
     toolbar: g(0, 0, 1, 0.056, 5),
     board: g(0.005, 0.062, 0.56, 0.6, 1),
-    queue: g(0.575, 0.062, 0.42, 0.2, 1),
-    info: g(0.575, 0.272, 0.42, 0.39, 1),
+    queue: g(0.575, 0.062, 0.18, 0.6, 1),
+    info: g(0.765, 0.062, 0.23, 0.6, 1),
     move: g(0.01, 0.675, 0.55, 0.315, 2),
     rotate: g(0.575, 0.675, 0.415, 0.165, 2),
     hold: g(0.575, 0.85, 0.20, 0.14, 2),
@@ -42,15 +43,27 @@ export const DEFAULT_TLAYOUTS: Record<Orient, TLayout> = {
   },
   land: {
     toolbar: g(0, 0, 1, 0.105, 5),
-    info: g(0.005, 0.12, 0.33, 0.34, 1),
-    move: g(0.005, 0.475, 0.33, 0.515, 2),
-    board: g(0.345, 0.12, 0.31, 0.87, 1),
-    queue: g(0.665, 0.12, 0.33, 0.34, 1),
-    rotate: g(0.665, 0.475, 0.33, 0.33, 2),
-    hold: g(0.665, 0.82, 0.16, 0.17, 2),
-    bot: g(0.835, 0.82, 0.16, 0.17, 2),
-    palette: g(0.005, 0.475, 0.33, 0.24, 2),
-    editbar: g(0.005, 0.725, 0.33, 0.265, 2),
+    info: g(0.005, 0.12, 0.30, 0.34, 1),
+    move: g(0.005, 0.475, 0.30, 0.515, 2),
+    board: g(0.315, 0.12, 0.31, 0.87, 1),
+    queue: g(0.635, 0.12, 0.11, 0.87, 1),
+    rotate: g(0.755, 0.12, 0.24, 0.44, 2),
+    hold: g(0.755, 0.575, 0.24, 0.20, 2),
+    bot: g(0.755, 0.79, 0.24, 0.20, 2),
+    palette: g(0.005, 0.475, 0.30, 0.24, 2),
+    editbar: g(0.005, 0.725, 0.30, 0.265, 2),
+  },
+  pc: {
+    toolbar: g(0, 0, 1, 0.062, 5),
+    board: g(0.02, 0.075, 0.42, 0.905, 1),
+    queue: g(0.45, 0.075, 0.125, 0.905, 1),
+    info: g(0.588, 0.075, 0.392, 0.815, 1),
+    bot: g(0.588, 0.902, 0.392, 0.078, 2),
+    move: g(0.01, 0.675, 0.32, 0.31, 2, false),
+    rotate: g(0.66, 0.675, 0.32, 0.165, 2, false),
+    hold: g(0.66, 0.85, 0.15, 0.14, 2, false),
+    palette: g(0.588, 0.64, 0.392, 0.115, 2),
+    editbar: g(0.588, 0.768, 0.392, 0.212, 2),
   },
 };
 
@@ -107,6 +120,7 @@ export class TLayoutManager {
   }
 
   currentOrient(): Orient {
+    if (isPcLayout()) return "pc";
     return window.innerWidth > window.innerHeight ? "land" : "port";
   }
 
@@ -130,9 +144,19 @@ export class TLayoutManager {
   }
 
   apply() {
+    document.body.dataset.layout = this.orient;
+    const pcEdit = this.orient === "pc" && (this.editing ? this.editSet === "edit" : this.mode() === "edit");
+    const pcNoBot = this.orient === "pc" && !pcEdit && !this.shown("bot");
     for (const id of TPANEL_IDS) {
       const el = this.panels[id];
-      const gm = this.layout[id];
+      let gm = this.layout[id];
+      if (id === "info" && !this.editing && this.orient === "pc") {
+        if (pcEdit && this.layout.palette.visible && gm.y + gm.h > this.layout.palette.y - 0.01) {
+          gm = { ...gm, h: Math.max(0.2, this.layout.palette.y - gm.y - 0.012) };
+        } else if (pcNoBot && Math.abs(gm.h - DEFAULT_TLAYOUTS.pc.info.h) < 0.01) {
+          gm = { ...gm, h: 0.905 };
+        }
+      }
       place(el, gm);
       el.style.zIndex = String(gm.z);
       el.style.opacity = String(gm.opacity);
@@ -188,7 +212,7 @@ export class TLayoutManager {
     };
     const title = document.createElement("div");
     title.className = "ly-title";
-    title.innerHTML = `<span class="ly-grip">⋮⋮</span> Layout (${this.orient === "port" ? "portrait" : "landscape"}): drag panels to move, corner to resize.`;
+    title.innerHTML = `<span class="ly-grip">⋮⋮</span> Layout (${this.orient === "pc" ? "PC" : this.orient === "port" ? "portrait" : "landscape"}): drag panels to move, corner to resize.`;
     b.append(title);
     this.barDrag(title);
     btn("Done", () => this.stop(), "primary");

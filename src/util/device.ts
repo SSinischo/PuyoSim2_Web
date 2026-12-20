@@ -40,6 +40,11 @@ export function wantsSim(): boolean {
   return isMobile() && !(pcViewChosen() && isTablet());
 }
 
+/** Whether the Lab pages should use the spacious PC layout (no on-screen touch pads, maximized board & stats). */
+export function isPcLayout(): boolean {
+  return !wantsSim();
+}
+
 /** Tablet only: open the full app and keep opening it on later visits. */
 export function switchToPcView() {
   storage.set(PC_VIEW_KEY, true);

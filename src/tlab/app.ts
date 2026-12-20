@@ -735,8 +735,11 @@ export class TLabApp {
     if (!this.lm.shown("info") && !this.lm.editing) return;
     const g = this.g, s = this.s, p = g.p;
     const edit = s.mode === "edit" && !g.isChallenge;
+    const isPc = this.lm.orient === "pc";
     const histKey = g.history.length ? `${g.history.length}:${g.history[0].frame}` : "0";
-    const sig = [s.mode, p.score, p.lines, p.moves, p.tspins, p.tetrises, p.b2b, p.combo, p.pcs, p.pending, g.m.over, histKey, this.botLine()].join("|");
+    const secBucket = Math.floor(g.playMs / 500);
+    const sig = [s.mode, this.lm.orient, p.score, p.lines, p.moves, p.tspins, p.tsts, p.tetrises, p.b2b, p.b2b_clears, p.combo,
+      g.bestCombo, g.totalAttack, p.pcs, p.pending, g.m.over, histKey, isPc ? secBucket : 0, this.botLine()].join("|");
     if (sig === this.infoSig) return;
     this.infoSig = sig;
 
@@ -748,7 +751,47 @@ export class TLabApp {
 
     let body = edit ? "" : this.botLine();
     if (edit) {
-      body += `<div class="i-hint">Tap or drag on the board to paint blocks or garbage. Tap any slot in <b>Hold</b> or <b>Next</b> to set or cycle its piece type.</div>`;
+      body += `<div class="i-hint">Click or drag on the board to paint blocks or garbage. Click any slot in <b>Hold</b> or <b>Next</b> to set or cycle its piece type.</div>`;
+    } else if (isPc) {
+      const secs = Math.max(0.001, g.playMs / 1000);
+      const pps = g.playMs >= 400 ? (p.moves / secs).toFixed(2) : "0.00";
+      const apm = g.playMs >= 1000 ? ((g.totalAttack / secs) * 60).toFixed(1) : "0.0";
+      const app = p.moves > 0 ? (g.totalAttack / p.moves).toFixed(2) : "0.00";
+      const tspinTxt = p.tsts > 0 ? `${p.tspins} (${p.tsts} TST)` : `${p.tspins}`;
+      const tiles: [string, string, string?][] = [
+        ["Lines", String(p.lines)],
+        ["Pieces", String(p.moves)],
+        ["PPS", pps],
+        ["Time", formatTimeMs(g.playMs)],
+        ["Attack", `${g.totalAttack}L`, g.totalAttack > 0 ? "good" : ""],
+        ["APM", apm],
+        ["APP", app],
+        ["T-Spins", tspinTxt, p.tspins > 0 ? "warn" : ""],
+        ["Tetrises", String(p.tetrises)],
+        ["B2B", p.b2b > 0 ? `×${p.b2b} (${p.b2b_clears})` : String(p.b2b_clears)],
+        ["Max Combo", g.bestCombo > 0 ? String(g.bestCombo) : "0"],
+        ["PCs", String(p.pcs), p.pcs > 0 ? "good" : ""],
+      ];
+      if (p.pending > 0) tiles.push(["Incoming", `${p.pending}L`, "bad"]);
+      body += `<div class="i-title">Statistics</div><div class="stat-grid">` +
+        tiles.map(([k, v, cls]) => `<div class="stat-tile ${cls || ""}"><span>${k}</span><b>${v}</b></div>`).join("") +
+        `</div>`;
+      body += `<div class="i-title">Recent Clears</div>`;
+      if (!g.history.length) {
+        body += `<div class="i-none">No line clears yet.</div>`;
+      } else {
+        body += `<div class="tclear-list">`;
+        for (const it of g.history.slice(0, 16)) {
+          const cls = it.pc ? "pc" : it.spin > 0 || it.lines === 4 ? "big" : "";
+          const atk = it.attack > 0 ? `${it.attack}L / ${it.gaugeNuisance}N` : "0 atk";
+          body += `<div class="tclear-row ${cls}"><b>${it.label}</b><small>${atk}</small></div>`;
+        }
+        body += `</div>`;
+      }
+      if (g.m.over && !g.ch.active) {
+        body += `<div class="i-hint bad">Game over: press U to undo, E to edit, or R for a new game.</div>`;
+      }
+      body += `<div class="kb-bar"><b>Keys:</b> A/D move · ←/→ or Z/X rotate · S soft · W drop · Shift/C hold · U/Y undo/redo · Space/B bot · P pause · E edit · O opener · R reset</div>`;
     } else {
       body += `<div class="i-stats">` +
         `<span>Lines <b>${p.lines}</b></span>` +

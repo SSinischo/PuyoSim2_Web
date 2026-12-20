@@ -464,7 +464,7 @@ export function openTLabMenu(app: TLabApp, onClose: () => void) {
 
   // ---------------------------------------------------------------- layout
   const lay = section("Layout");
-  lay.append(el("div", "sh-note", "Drag, resize, hide or fade any panel. Portrait and landscape are saved separately."));
+  lay.append(el("div", "sh-note", "Drag, resize, hide or fade any panel. PC, portrait and landscape each keep their own layout."));
   lay.append(buttons(
     button("Customize layout", () => {
       close();

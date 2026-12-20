@@ -471,7 +471,7 @@ export function openMenu(app: SimApp, onClose: () => void) {
 
   // ---------------------------------------------------------------- layout
   const lay = section("Layout");
-  lay.append(el("div", "sh-note", "Move, resize, hide or fade the board, queue, info and controls. Portrait and landscape each keep their own layout."));
+  lay.append(el("div", "sh-note", "Move, resize, hide or fade the board, queue, info and controls. PC, portrait and landscape each keep their own layout."));
   lay.append(buttons(
     button("Customize layout", () => {
       close();

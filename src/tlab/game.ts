@@ -245,6 +245,10 @@ export class TLabGame {
   private prevOpenerPlan: openbook.BookPlan | null = null;
   // challenge
   ch: TetrisChallengeState = emptyChallenge();
+  /** Cumulative play time (ms) and attack lines for live statistics across all modes. */
+  playMs = 0;
+  totalAttack = 0;
+  bestCombo = 0;
   private cheeseRng = new Rng(1);
   private lastCheeseHole = -1;
   onTurn: (() => void) | null = null;
@@ -329,6 +333,9 @@ export class TLabGame {
     this.redoStack = [];
     this.history = [];
     this.popup = null;
+    this.playMs = 0;
+    this.totalAttack = 0;
+    this.bestCombo = 0;
     this.input.reset();
     this.initChallenge();
     this.initOpener();
@@ -471,6 +478,9 @@ export class TLabGame {
 
   // ------------------------------------------------------------------ frame loop
   update(dtMs: number) {
+    if (!this.m.over && this.s.mode !== "edit") {
+      if (this.ch.active || this.p.moves > 0) this.playMs += dtMs;
+    }
     if (this.ch.active && !this.ch.finished && !this.m.over) {
       this.tickChallengeClock(dtMs);
     }
@@ -688,6 +698,8 @@ export class TLabGame {
         this.history.unshift(item);
         if (this.history.length > 40) this.history.length = 40;
         if (this.s.popups) this.popup = { ...info, frame };
+        this.totalAttack += att;
+        if (info.combo >= 1) this.bestCombo = Math.max(this.bestCombo, info.combo);
         if (this.ch.active && !this.ch.finished) {
           this.ch.totalAttack += att;
           if (info.combo >= 1) this.ch.maxCombo = Math.max(this.ch.maxCombo, info.combo);

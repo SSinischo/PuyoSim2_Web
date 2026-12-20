@@ -68,9 +68,8 @@ export class App {
     window.addEventListener("keyup", (e) => this.onKey(e, false));
   }
 
-  /** Open Puyo Lab or Tetris Lab. On a tablet in PC view this also ends the PC view override. */
+  /** Open Puyo Lab or Tetris Lab, keeping PC view if already in PC view on a tablet. */
   openLab(game: "puyo" | "tetris") {
-    if (isTablet()) storage.remove(PC_VIEW_KEY);
     storage.set("lab:last-game", game);
     location.href = game === "tetris" ? "./tlab.html" : "./sim.html";
   }

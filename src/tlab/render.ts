@@ -139,7 +139,8 @@ export interface TQueueHit {
   h: number;
 }
 
-/** Draws HOLD box + NEXT queue inside the queue panel, laying out horizontally or vertically to maximize size. */
+/** Draws HOLD box + strictly LINEAR NEXT queue (single vertical column when tall, single horizontal strip when wide —
+ * never a 2D grid). */
 export function drawTetrisQueuePanel(
   p: Ctx, w: number, h: number, holdPiece: number, canHold: boolean, queue: number[], editMode: boolean, holdEnabled: boolean,
 ): TQueueHit[] {
@@ -148,23 +149,24 @@ export function drawTetrisQueuePanel(
   const slots = (holdEnabled ? 1 : 0) + queue.length;
   if (!slots) return hits;
 
-  const across = w / h > 1.15;
+  // Use a single horizontal row only when the panel is substantially wider than tall; otherwise strictly 1-column vertical.
+  const horizontal = w > h * 1.45;
   const pad = 4;
   const gap = 5;
 
-  const drawBox = (box: { x: number; y: number; w: number; h: number }, label: string, piece: number, accent: boolean, alpha: number) => {
-    p.fillStyle = linear(p, box.x, box.y, box.x, box.y + box.h, [[0, "#171e2b"], [1, "#101520"]]);
-    p.strokeStyle = accent ? theme.ACCENT : "#334159";
+  const drawBox = (box: { x: number; y: number; w: number; h: number }, label: string, piece: number, accent: boolean, alpha: number, isHold = false) => {
+    p.fillStyle = linear(p, box.x, box.y, box.x, box.y + box.h, [[0, isHold ? "#1a2333" : "#171e2b"], [1, "#101520"]]);
+    p.strokeStyle = accent ? theme.ACCENT : isHold ? "#466287" : "#334159";
     p.lineWidth = accent ? 1.8 : 1.2;
     roundRect(p, box, 7);
     p.fill();
     p.stroke();
-    const lh = Math.min(14, box.h * 0.25);
-    p.fillStyle = accent ? "#9fc2ff" : theme.INK2;
-    p.font = font(Math.max(8, lh * 0.78), true);
+    const lh = Math.max(10, Math.min(16, box.h * 0.24));
+    p.fillStyle = accent ? "#9fc2ff" : isHold ? "#b9d4ff" : theme.INK2;
+    p.font = font(Math.max(8, lh * 0.74), true);
     textIn(p, { x: box.x, y: box.y + 1, w: box.w, h: lh }, label, "center", "middle");
     if (piece >= 0) {
-      const blk = Math.max(4, Math.min((box.w - 8) / 4.2, (box.h - lh - 6) / 2.3));
+      const blk = Math.max(4, Math.min((box.w - 10) / 4.2, (box.h - lh - 6) / 2.35));
       piecePreview(p, box.x + box.w / 2, box.y + lh + (box.h - lh) / 2, blk, piece, alpha);
     } else if (editMode) {
       p.fillStyle = theme.MUTED;
@@ -173,45 +175,42 @@ export function drawTetrisQueuePanel(
     }
   };
 
-  if (across) {
-    // Hold on left, Next pieces in a 2-row or 1-row grid to the right
-    const holdW = holdEnabled ? Math.min(w * 0.28, h * 0.85) : 0;
+  if (horizontal) {
+    // Strictly linear single horizontal row: HOLD (with separator gap) then NEXT 1..N left-to-right
+    const sep = holdEnabled && queue.length ? 8 : 0;
+    const bw = (w - 2 * pad - gap * (slots - 1) - sep) / slots;
+    const bh = h - 2 * pad;
+    let cx = pad;
     if (holdEnabled) {
-      const box = { x: pad, y: pad, w: holdW - pad, h: h - 2 * pad };
-      drawBox(box, "HOLD", holdPiece, editMode, canHold || editMode ? 1 : 0.4);
+      const box = { x: cx, y: pad, w: bw, h: bh };
+      drawBox(box, "HOLD", holdPiece, editMode, canHold || editMode ? 1 : 0.4, true);
       hits.push({ kind: "hold", index: 0, ...box });
+      cx += bw + gap + sep;
     }
-    const nx = holdEnabled ? holdW + gap : pad;
-    const nw = w - nx - pad;
-    const cols = queue.length <= 3 ? queue.length : Math.ceil(queue.length / 2);
-    const rows = queue.length <= 3 ? 1 : 2;
-    const bw = (nw - gap * (cols - 1)) / Math.max(1, cols);
-    const bh = (h - 2 * pad - gap * (rows - 1)) / rows;
     queue.forEach((pt, i) => {
-      const c = i % cols, r = Math.floor(i / cols);
-      const box = { x: nx + c * (bw + gap), y: pad + r * (bh + gap), w: bw, h: bh };
+      const box = { x: cx, y: pad, w: bw, h: bh };
       drawBox(box, i === 0 ? (editMode ? "NOW" : "NEXT") : `${i + 1}`, pt, i === 0, i === 0 ? 1 : 0.88);
       hits.push({ kind: "queue", index: i, ...box });
+      cx += bw + gap;
     });
   } else {
-    // Portrait / tall panel: Hold on top, Next stacked below (or 2 columns if many)
-    const holdH = holdEnabled ? Math.min(h * 0.24, w * 0.55) : 0;
+    // Strictly linear single vertical column: HOLD on top (with extra divider gap), then NEXT 1..N top-to-bottom
+    const sep = holdEnabled && queue.length ? 8 : 0;
+    const maxBoxW = Math.min(w - 2 * pad, Math.max(76, (h / slots) * 1.35));
+    const bx = (w - maxBoxW) / 2;
+    const bh = (h - 2 * pad - gap * (slots - 1) - sep) / slots;
+    let cy = pad;
     if (holdEnabled) {
-      const box = { x: pad, y: pad, w: w - 2 * pad, h: holdH - pad };
-      drawBox(box, "HOLD", holdPiece, editMode, canHold || editMode ? 1 : 0.4);
+      const box = { x: bx, y: cy, w: maxBoxW, h: bh };
+      drawBox(box, "HOLD", holdPiece, editMode, canHold || editMode ? 1 : 0.4, true);
       hits.push({ kind: "hold", index: 0, ...box });
+      cy += bh + gap + sep;
     }
-    const ny = holdEnabled ? holdH + gap : pad;
-    const nh = h - ny - pad;
-    const cols = nh / Math.max(1, queue.length) < 36 && w > 110 ? 2 : 1;
-    const rows = Math.ceil(queue.length / cols);
-    const bw = (w - 2 * pad - gap * (cols - 1)) / cols;
-    const bh = (nh - gap * (rows - 1)) / Math.max(1, rows);
     queue.forEach((pt, i) => {
-      const c = i % cols, r = Math.floor(i / cols);
-      const box = { x: pad + c * (bw + gap), y: ny + r * (bh + gap), w: bw, h: bh };
+      const box = { x: bx, y: cy, w: maxBoxW, h: bh };
       drawBox(box, i === 0 ? (editMode ? "NOW" : "NEXT") : `${i + 1}`, pt, i === 0, i === 0 ? 1 : 0.88);
       hits.push({ kind: "queue", index: i, ...box });
+      cy += bh + gap;
     });
   }
   return hits;

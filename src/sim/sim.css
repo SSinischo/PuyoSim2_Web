@@ -284,3 +284,27 @@ a { color: var(--accent); }
 .tclear-row b { color: var(--ink); }
 .tclear-row small { color: var(--ink2); font-variant-numeric: tabular-nums; }
 body[data-mode=opener] .seg button.on { background: #3b2454; box-shadow: inset 0 0 0 1px #8a56bd; color: #ebd4ff; }
+
+/* ------------------------------------------------------------------ PC layout polish & rich statistics grid */
+body[data-layout=pc] .tb { max-width: 1400px; margin: 0 auto; gap: 8px; padding: 6px 16px; }
+body[data-layout=pc] .tb-btn { font-size: 16px; padding: 0 12px; aspect-ratio: auto; min-width: 40px; border-radius: 9px; }
+body[data-layout=pc] .tb-btn.lab-switch, body[data-layout=pc] .tb-btn.pc { font-size: 13px; padding: 0 14px; }
+body[data-layout=pc] .seg { max-width: 460px; border-radius: 10px; padding: 3px; gap: 3px; }
+body[data-layout=pc] .seg button { font-size: 13.5px; border-radius: 7px; }
+body[data-layout=pc] .p-info { border-radius: 14px; }
+body[data-layout=pc] .p-info > * { font-size: clamp(13px, 3.2cqw, 16px); }
+body[data-layout=pc] .i-head { padding: 12px 14px 6px; }
+body[data-layout=pc] .i-body { padding: 4px 14px 12px; }
+body[data-layout=pc] .ch-hud { margin: 4px 14px 6px; padding: 9px 12px; }
+body[data-layout=pc] .i-opener { margin: 4px 14px 6px; padding: 9px 12px; }
+
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin: .45em 0 .6em; }
+.stat-tile { background: rgba(14, 19, 29, .85); border: 1px solid #222c3e; border-radius: 8px; padding: 6px 8px; }
+.stat-tile span { display: block; font-size: .7em; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
+.stat-tile b { display: block; font-size: 1.08em; color: var(--ink); font-variant-numeric: tabular-nums; margin-top: 1px; }
+.stat-tile.warn b { color: var(--warn); }
+.stat-tile.good b { color: var(--good); }
+.stat-tile.bad b { color: var(--bad); }
+.kb-bar { margin-top: .7em; padding: 6px 8px; border-radius: 8px; background: rgba(17, 23, 34, .75); border: 1px solid #1f2838;
+  color: var(--muted); font-size: .76em; line-height: 1.45; }
+.kb-bar b { color: var(--ink2); }

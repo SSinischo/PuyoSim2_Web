@@ -219,3 +219,24 @@ describe("Tetris Lab", () => {
     expect(ultra.ch.record!.bucket.modeId).toBe("ultra_surge");
   });
 });
+
+import { DEFAULT_LAYOUTS } from "../src/sim/layout";
+import { DEFAULT_TLAYOUTS } from "../src/tlab/layout";
+
+describe("PC view layout & linear Tetris queue", () => {
+  it("hides touch pads and maximizes board & stats space in PC layout", () => {
+    const ppc = DEFAULT_LAYOUTS.pc;
+    expect(ppc.move.visible).toBe(false);
+    expect(ppc.rotate.visible).toBe(false);
+    expect(ppc.board.h).toBeGreaterThan(0.85);
+    expect(ppc.info.w).toBeGreaterThan(0.35);
+
+    const tpc = DEFAULT_TLAYOUTS.pc;
+    expect(tpc.move.visible).toBe(false);
+    expect(tpc.rotate.visible).toBe(false);
+    expect(tpc.hold.visible).toBe(false);
+    expect(tpc.board.h).toBeGreaterThan(0.85);
+    expect(tpc.queue.h).toBeGreaterThan(0.85);
+    expect(tpc.queue.w).toBeLessThan(0.16); // tall narrow vertical linear column
+  });
+});

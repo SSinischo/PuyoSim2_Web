@@ -169,6 +169,9 @@ export class SimGame {
   private stroke: { erase: boolean; changed: boolean } | null = null;
   /** Live state for the active challenge mode. */
   ch: PuyoChallengeState = emptyChallengeState();
+  /** Cumulative play time (ms) and blobs popped for live statistics across all modes. */
+  playMs = 0;
+  totalBlobsPopped = 0;
   /** Called when a turn starts (autosave). */
   onTurn: (() => void) | null = null;
   /** Called once when a challenge finishes (win, time up, or top out). */
@@ -245,6 +248,8 @@ export class SimGame {
     this.report = null;
     this.popup = null;
     this.halted = false;
+    this.playMs = 0;
+    this.totalBlobsPopped = 0;
     this.input.reset();
     this.initChallenge();
     this.syncRules();
@@ -374,6 +379,9 @@ export class SimGame {
   // ------------------------------------------------------------------ frame loop
   /** Advance by real time (ms). */
   update(dtMs: number) {
+    if (!this.m.over && this.s.mode !== "edit") {
+      if (this.ch.active || this.p.moves > 0) this.playMs += dtMs;
+    }
     if (this.ch.active && !this.ch.finished && !this.m.over) {
       this.tickChallengeClock(dtMs);
     }
@@ -623,20 +631,23 @@ export class SimGame {
           if (edit) this.editReport = rep;
           else this.report = rep;
         }
-        if (!edit && this.ch.active && !this.ch.finished) {
+        if (!edit) {
           const rep = this.report;
           const link = rep?.links[n - 1];
           if (link) {
-            this.ch.blobsPopped += link.popped;
-            this.ch.garbageCleared += link.garbageCleared;
-            if (this.s.challenge.id === "pop_blitz" && this.ch.blobsPopped >= this.s.challenge.target_blobs) {
-              this.finishChallenge(true, `${this.s.challenge.target_blobs} blobs popped!`);
-            } else if (
-              this.s.challenge.id === "garbage_gauntlet" &&
-              this.s.challenge.target_garbage > 0 &&
-              this.ch.garbageCleared >= this.s.challenge.target_garbage
-            ) {
-              this.finishChallenge(true, `All ${this.s.challenge.target_garbage} garbage cleared!`);
+            this.totalBlobsPopped += link.popped;
+            if (this.ch.active && !this.ch.finished) {
+              this.ch.blobsPopped += link.popped;
+              this.ch.garbageCleared += link.garbageCleared;
+              if (this.s.challenge.id === "pop_blitz" && this.ch.blobsPopped >= this.s.challenge.target_blobs) {
+                this.finishChallenge(true, `${this.s.challenge.target_blobs} blobs popped!`);
+              } else if (
+                this.s.challenge.id === "garbage_gauntlet" &&
+                this.s.challenge.target_garbage > 0 &&
+                this.ch.garbageCleared >= this.s.challenge.target_garbage
+              ) {
+                this.finishChallenge(true, `All ${this.s.challenge.target_garbage} garbage cleared!`);
+              }
             }
           }
         }

@@ -781,8 +781,11 @@ export class SimApp {
       if (rep && !(rep as Report).done) live = g.p.chain;
     }
     const p = g.p;
-    const sig = [s.mode, title, rep ? rep.score + ":" + rep.chain + ":" + rep.garbage : "-", live, p.score, p.max_chain, p.moves,
-      p.sent, p.pending, p.all_clears, g.halted, g.m.over, g.editState, s.target_points, this.botLine()].join("|");
+    const isPc = this.lm.orient === "pc";
+    const secBucket = Math.floor(g.playMs / 500);
+    const sig = [s.mode, this.lm.orient, title, rep ? rep.score + ":" + rep.chain + ":" + rep.garbage : "-", live, p.score, p.max_chain,
+      p.moves, p.sent, p.pending, p.all_clears, p.chains.length, g.totalBlobsPopped, isPc ? secBucket : 0, g.halted, g.m.over,
+      g.editState, s.target_points, this.botLine()].join("|");
     if (sig === this.infoSig) return;
     this.infoSig = sig;
 
@@ -831,12 +834,35 @@ export class SimApp {
     }
     if (g.halted) body += `<div class="i-hint">Tap the board for the next link</div>`;
     if (!edit) {
-      if (g.m.over) body += `<div class="i-hint bad">Game over: undo, edit the board, or start a new game from the menu</div>`;
-      body += `<div class="i-stats"><span>Max chain <b>${p.max_chain}</b></span><span>Pairs <b>${p.moves}</b></span>` +
-        `<span>Sent <b>${fmt(p.sent)}</b></span><span>All clears <b>${p.all_clears}</b></span>` +
-        (p.pending ? `<span class="bad">Incoming <b>${p.pending}</b></span>` : "") + `</div>`;
+      if (g.m.over && !g.ch.active) body += `<div class="i-hint bad">Game over: undo, edit the board, or start a new game from the menu</div>`;
+      if (isPc) {
+        const secs = Math.max(0.001, g.playMs / 1000);
+        const pps = g.playMs >= 400 ? (p.moves / secs).toFixed(2) : "0.00";
+        const big = p.chains.filter((c) => c >= 2);
+        const avg = big.length ? (big.reduce((a, b) => a + b, 0) / big.length).toFixed(1) : "—";
+        const tiles: [string, string, string?][] = [
+          ["Max Chain", String(p.max_chain), p.max_chain >= 4 ? "warn" : ""],
+          ["Avg (2+)", avg],
+          ["Chains 2+", String(big.length)],
+          ["Pairs", String(p.moves)],
+          ["Pairs/s", pps],
+          ["Time", formatTimeMs(g.playMs)],
+          ["Popped", String(g.totalBlobsPopped)],
+          ["Sent", fmt(p.sent)],
+          ["All Clears", String(p.all_clears), p.all_clears > 0 ? "good" : ""],
+        ];
+        if (p.pending > 0) tiles.push(["Incoming", String(p.pending), "bad"]);
+        body += `<div class="i-title">Statistics</div><div class="stat-grid">` +
+          tiles.map(([k, v, cls]) => `<div class="stat-tile ${cls || ""}"><span>${k}</span><b>${v}</b></div>`).join("") +
+          `</div>`;
+        body += `<div class="kb-bar"><b>Keys:</b> A/D move · ←/→ rotate · S soft · W drop · U/Y undo/redo · Space/B bot · P live/paused · E edit · N next link</div>`;
+      } else {
+        body += `<div class="i-stats"><span>Max chain <b>${p.max_chain}</b></span><span>Pairs <b>${p.moves}</b></span>` +
+          `<span>Sent <b>${fmt(p.sent)}</b></span><span>All clears <b>${p.all_clears}</b></span>` +
+          (p.pending ? `<span class="bad">Incoming <b>${p.pending}</b></span>` : "") + `</div>`;
+      }
     } else if (g.editState === "editing") {
-      body += `<div class="i-hint">Tap or drag on the board to paint; tapping a blob with its own colour erases it. Tap the queue to recolour pairs.</div>`;
+      body += `<div class="i-hint">${isPc ? "Click" : "Tap"} or drag on the board to paint; clicking a blob with its own colour erases it. Click the queue to recolour pairs.</div>`;
     }
     this.infoBody.innerHTML = body;
     // follow a chain while it plays

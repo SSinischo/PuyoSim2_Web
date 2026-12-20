@@ -2,6 +2,7 @@
  * safe screen area, kept separately for portrait and landscape, and the editor that lets the user drag, resize,
  * hide and fade panels. */
 import { storage } from "../util/storage";
+import { isPcLayout } from "../util/device";
 import type { Mode } from "./settings";
 
 export type PanelId = "toolbar" | "board" | "queue" | "info" | "move" | "rotate" | "bot" | "palette" | "editbar";
@@ -29,11 +30,11 @@ export interface PanelGeom {
 }
 
 export type Layout = Record<PanelId, PanelGeom>;
-export type Orient = "port" | "land";
+export type Orient = "port" | "land" | "pc";
 
-const g = (x: number, y: number, w: number, h: number, z = 1): PanelGeom => ({ x, y, w, h, visible: true, opacity: 1, z });
+const g = (x: number, y: number, w: number, h: number, z = 1, visible = true): PanelGeom => ({ x, y, w, h, visible, opacity: 1, z });
 
-/** Defaults sized for an iPhone 15 Pro Max (430 x 932 points; about 430 x 839 inside the safe area). */
+/** Defaults sized for phones (portrait/landscape) and a dedicated PC layout (no touch pads, maximized board & stats). */
 export const DEFAULT_LAYOUTS: Record<Orient, Layout> = {
   port: {
     toolbar: g(0, 0, 1, 0.056, 5),
@@ -56,6 +57,17 @@ export const DEFAULT_LAYOUTS: Record<Orient, Layout> = {
     bot: g(0.665, 0.865, 0.33, 0.125, 2),
     palette: g(0.005, 0.47, 0.33, 0.24, 2),
     editbar: g(0.005, 0.72, 0.33, 0.27, 2),
+  },
+  pc: {
+    toolbar: g(0, 0, 1, 0.062, 5),
+    board: g(0.02, 0.075, 0.44, 0.905, 1),
+    queue: g(0.47, 0.075, 0.11, 0.905, 1),
+    info: g(0.59, 0.075, 0.39, 0.815, 1),
+    bot: g(0.59, 0.902, 0.39, 0.078, 2),
+    move: g(0.01, 0.675, 0.32, 0.31, 2, false),
+    rotate: g(0.66, 0.675, 0.32, 0.21, 2, false),
+    palette: g(0.59, 0.64, 0.39, 0.115, 2),
+    editbar: g(0.59, 0.768, 0.39, 0.212, 2),
   },
 };
 
@@ -108,6 +120,7 @@ export class LayoutManager {
   }
 
   currentOrient(): Orient {
+    if (isPcLayout()) return "pc";
     return window.innerWidth > window.innerHeight ? "land" : "port";
   }
 
@@ -133,9 +146,19 @@ export class LayoutManager {
   }
 
   apply() {
+    document.body.dataset.layout = this.orient;
+    const pcEdit = this.orient === "pc" && (this.editing ? this.editSet === "edit" : this.mode() === "edit");
+    const pcNoBot = this.orient === "pc" && !pcEdit && !this.shown("bot");
     for (const id of PANEL_IDS) {
       const el = this.panels[id];
-      const gm = this.layout[id];
+      let gm = this.layout[id];
+      if (id === "info" && !this.editing && this.orient === "pc") {
+        if (pcEdit && this.layout.palette.visible && gm.y + gm.h > this.layout.palette.y - 0.01) {
+          gm = { ...gm, h: Math.max(0.2, this.layout.palette.y - gm.y - 0.012) };
+        } else if (pcNoBot && Math.abs(gm.h - DEFAULT_LAYOUTS.pc.info.h) < 0.01) {
+          gm = { ...gm, h: 0.905 };
+        }
+      }
       place(el, gm);
       el.style.zIndex = String(gm.z);
       el.style.opacity = String(gm.opacity);
@@ -191,7 +214,7 @@ export class LayoutManager {
     };
     const title = document.createElement("div");
     title.className = "ly-title";
-    title.innerHTML = `<span class="ly-grip">⋮⋮</span> Layout (${this.orient === "port" ? "portrait" : "landscape"}): drag a panel to move it,` +
+    title.innerHTML = `<span class="ly-grip">⋮⋮</span> Layout (${this.orient === "pc" ? "PC" : this.orient === "port" ? "portrait" : "landscape"}): drag a panel to move it,` +
       ` its corner to resize. Drag this bar to move it.`;
     b.append(title);
     this.barDrag(title);
