@@ -233,7 +233,7 @@ function tetrisFx(p: Ctx, cx: number, cy: number, r: Rect, cell: number, age: nu
   p.restore();
 }
 
-function drawTetrisPopup(p: Ctx, fp: TFieldPainter, cell: number, popup: any, frame: number) {
+export function drawTetrisPopup(p: Ctx, fp: TFieldPainter, cell: number, popup: any, frame: number) {
   const pp = popupParts(popup);
   const age = frame - pp.frame;
   if (age < 0 || age >= 85) return;

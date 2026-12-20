@@ -130,3 +130,92 @@ describe("modifier-scoped high scores", () => {
     expect(g.ch.record!.isNewBest).toBe(true);
   });
 });
+
+import { TLabGame, encodeTPosition, decodeTPosition } from "../src/tlab/game";
+import { DEFAULT_TLAB_SETTINGS } from "../src/tlab/settings";
+import { GARBAGE_COLOR, H as TH, W as TW } from "../src/tetris/rules";
+
+describe("Tetris Lab", () => {
+  it("encodes and decodes Tetris Lab positions with hold and queue", () => {
+    const g = new TLabGame({ ...DEFAULT_TLAB_SETTINGS, mode: "edit" });
+    g.brush = 3;
+    g.beginStroke(0, 0);
+    g.strokeAt(1, 0);
+    g.endStroke();
+    g.p.hold_piece = 2; // T
+    const pos = g.position(5);
+    const enc = encodeTPosition(pos);
+    const dec = decodeTPosition("#" + enc)!;
+    expect(dec.hold).toBe(2);
+    expect(dec.queue).toEqual(pos.queue);
+    expect(dec.board).toBe(pos.board);
+    expect(decodeTPosition("#tb=invalid")).toBeNull();
+  });
+
+  it("supports board editing, garbage row injection, clearing full rows, and undo/redo", () => {
+    const g = new TLabGame({ ...DEFAULT_TLAB_SETTINGS, mode: "edit" });
+    // paint an entire bottom row
+    g.brush = 1;
+    g.beginStroke(0, 0);
+    for (let x = 1; x < TW; x++) g.strokeAt(x, 0);
+    g.endStroke();
+    expect(g.editColors[0]).toBe(1);
+    expect(g.canUndo()).toBe(true);
+    g.clearFullEditRows();
+    expect(g.editColors[0]).toBe(0);
+    g.undo();
+    expect(g.editColors[0]).toBe(1);
+    g.redo();
+    expect(g.editColors[0]).toBe(0);
+    g.addEditGarbageRow();
+    let garbCells = 0;
+    for (let x = 0; x < TW; x++) if (g.editColors[x * TH + 0] === GARBAGE_COLOR) garbCells++;
+    expect(garbCells).toBe(TW - 1);
+  });
+
+  it("Opening Trainer deals a buildable TKI bag and steps cleanly through the stage", () => {
+    const g = new TLabGame({
+      ...DEFAULT_TLAB_SETTINGS,
+      mode: "opener",
+      opener_target: "TKI",
+      opener_smart_bag: true,
+      opener_guided: true,
+    });
+    expect(g.opener.plan).not.toBeNull();
+    expect(g.opener.plan!.stage.opener).toBe("TKI");
+    const firstTotal = g.opener.total;
+    expect(firstTotal).toBeGreaterThanOrEqual(5);
+    // Play recommended moves step-by-step
+    let steps = 0;
+    while (g.opener.plan && g.opener.plan.moves.length && steps < 10) {
+      const ok = g.playMove(g.opener.plan.moves[0]);
+      expect(ok).toBe(true);
+      // advance past ARE / clear delay
+      for (let i = 0; i < 60 && g.p.phase !== PH_FALL; i++) g.update(20);
+      steps++;
+    }
+    expect(steps).toBeGreaterThanOrEqual(5);
+    expect(g.opener.mistakes).toBe(0);
+  });
+
+  it("Cheese Carver seeds messy garbage and Ultra Surge records modifier-scoped high scores", () => {
+    const cheese = new TLabGame({
+      ...DEFAULT_TLAB_SETTINGS,
+      challenge: { ...DEFAULT_TETRIS_CHALLENGE, id: "cheese_carver", target_lines: 10, cheese_height: 5 },
+    });
+    expect(cheese.ch.active).toBe(true);
+    expect(cheese.ch.cheeseSpawned).toBe(5);
+
+    const ultra = new TLabGame({
+      ...DEFAULT_TLAB_SETTINGS,
+      challenge: { ...DEFAULT_TETRIS_CHALLENGE, id: "ultra_surge", time_limit: 15 },
+    });
+    ultra.press("hard");
+    ultra.update(40);
+    expect(ultra.p.score).toBeGreaterThan(0);
+    ultra.update(16000);
+    expect(ultra.ch.finished).toBe(true);
+    expect(ultra.ch.record).not.toBeNull();
+    expect(ultra.ch.record!.bucket.modeId).toBe("ultra_surge");
+  });
+});

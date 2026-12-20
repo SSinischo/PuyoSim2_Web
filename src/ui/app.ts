@@ -59,7 +59,8 @@ export class App {
     const top = h("div", { class: "topbar" }, h("div", { class: "brand" }, "PuyoSim", h("span", {}, "2")), tabbar,
       h("button", { onclick: () => this.showSettings(), tip: "Rules, timing, hints and recording" }, "Settings"), this.ctrlBtn,
       h("button", { onclick: () => showHelp("About PuyoSim2", ABOUT) }, "About"),
-      h("button", { onclick: () => this.openSim(), tip: isTablet() ? "Back to the mobile view (the touch sim)" : "Single-player sim for phones: paused play, a board editor and chain breakdowns" }, isTablet() ? "Mobile view" : "Mobile sim"));
+      h("button", { onclick: () => this.openLab("puyo"), tip: "Single-player Puyo Lab: Live/Paused/Edit, custom board sizes (Tiny Puyo), challenges, high scores and AI hints" }, "Puyo Lab"),
+      h("button", { onclick: () => this.openLab("tetris"), tip: "Single-player Tetris Lab: Live/Paused/Edit, Opening Trainer, challenges, high scores and AI hints" }, "Tetris Lab"));
     root.append(top, ...this.pages);
     this.showTab(0);
     this.updateControlsButton();
@@ -67,10 +68,11 @@ export class App {
     window.addEventListener("keyup", (e) => this.onKey(e, false));
   }
 
-  /** The mobile sim. On a tablet in the PC view this also ends the PC view, so the site opens the sim again. */
-  openSim() {
+  /** Open Puyo Lab or Tetris Lab. On a tablet in PC view this also ends the PC view override. */
+  openLab(game: "puyo" | "tetris") {
     if (isTablet()) storage.remove(PC_VIEW_KEY);
-    location.href = "./sim.html";
+    storage.set("lab:last-game", game);
+    location.href = game === "tetris" ? "./tlab.html" : "./sim.html";
   }
 
   showTab(i: number) {

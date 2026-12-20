@@ -48,7 +48,8 @@ export function switchToPcView() {
 
 /** The mobile sim page's path next to the main page: "/" or "/index.html" or "/sim" -> "/sim.html" (in the same
  * folder); any other path (served the main page by the SPA fallback) -> "/sim.html". */
-export function simPath(pathname: string): string {
-  const page = /\/(index\.html|sim\/?)?$/i;
-  return page.test(pathname) ? pathname.replace(page, "/sim.html") : "/sim.html";
+export function simPath(pathname: string, game: "puyo" | "tetris" = "puyo"): string {
+  const page = /\/(index\.html|sim\/?|puyo-lab\/?|tlab\/?|tetris-lab\/?)?$/i;
+  const target = game === "tetris" ? "/tlab.html" : "/sim.html";
+  return page.test(pathname) ? pathname.replace(page, target) : target;
 }

@@ -19,8 +19,10 @@
             (/Android/i.test(ua) && !/Mobile/i.test(ua)) ||
             (!/iPhone|iPod/i.test(ua) && Math.min(screen.width, screen.height) >= 600);
           if (tablet && localStorage.getItem("puyosim2:pc-view") === "true") return;
-          var p = location.pathname, page = /\/(index\.html|sim\/?)?$/i;
-          location.replace((page.test(p) ? p.replace(page, "/sim.html") : "/sim.html") + location.hash);
+          var p = location.pathname, page = /\/(index\.html|sim\/?|puyo-lab\/?|tlab\/?|tetris-lab\/?)?$/i;
+          var wantTetris = /\/(tlab|tetris-lab)\/?$/i.test(p) || localStorage.getItem("puyosim2:lab:last-game") === '"tetris"';
+          var target = wantTetris ? "/tlab.html" : "/sim.html";
+          location.replace((page.test(p) ? p.replace(page, target) : target) + location.hash);
         } catch (e) {}
       })();
     </script>
