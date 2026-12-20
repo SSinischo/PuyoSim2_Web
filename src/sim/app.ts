@@ -502,8 +502,8 @@ export class SimApp {
     }
     if (p.phase !== PH_FALL || !p.piece || g.halted) return;
     const pairs = [0, 1, 2].map((k) => g.m.pair(p.pair_idx + k).join("")).join("");
-    this.posKey = [p.moves, p.pair_idx, boardToString(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0].join("|");
-    this.bot.think(this.posKey, () => g.m.observe(0));
+    this.posKey = [p.moves, p.pair_idx, boardToString(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0, s.bot_fire].join("|");
+    this.bot.think(this.posKey, () => g.m.observe(0), s.bot_fire);
     // "Bot move" pressed before the bot had any answer for this pair: play its first answer as soon as it arrives
     if (this.botPending && this.botDecision()) this.playBotNow();
   }

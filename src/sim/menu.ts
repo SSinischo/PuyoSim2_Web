@@ -22,7 +22,8 @@ tap the queue to recolour the coming pairs. <b>Run</b> simulates the chain, <b>S
 bonus (GB), its points and the garbage generated so far. Score = 10 × blobs popped × (CP + CB + GB). Garbage = chain
 score ÷ target points, with the remainder carried to the next chain.</p>
 <p><b>Bot.</b> The strongest search AI runs in the background. Turn on hints (its next move, or its whole plan
-numbered 1-2-3) in the menu, or press <b>Bot move</b> to play its move for the current pair at once.</p>
+numbered 1-2-3) in the menu, or press <b>Bot move</b> to play its move for the current pair at once. Choose whether it
+extends its chain as high as it can or fires it as soon as it can (Menu &gt; Bot &gt; When to fire).</p>
 <p><b>Keyboard.</b> A / D move, Left / Right rotate, S moves down, W drops, Space plays the bot's move. Also Backspace
 or U undo, Y redo, P Live / Paused, E Edit, N or Enter next link, Esc menu.</p>
 <p><b>Undo / redo</b> step back and forth through your placements (in Edit mode: through your edits).</p>
@@ -161,7 +162,11 @@ export function openMenu(app: SimApp, onClose: () => void) {
 
   // ---------------------------------------------------------------- bot
   const bot = section("Bot");
-  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background in Live and Paused play, until you place the pair. In this single-player mode it keeps building the chain as high as it can, and fires it once every building move would wreck it or top out."));
+  bot.append(el("div", "sh-note", "The strongest search AI (Maximum) thinks about every position in the background in Live and Paused play, until you place the pair. In this single-player mode it ignores garbage and only plays for the chain."));
+  row(bot, "When to fire", choices([["extend", "Extend"], ["asap", "Fire ASAP"]], () => s.bot_fire, (v) => {
+    s.bot_fire = v;
+    app.settingsChanged("display");
+  }), "Extend: builds as high as it can. Fire ASAP: sets off its current chain at the first chance");
   row(bot, "Hints on the board", choices([["off", "Off"], ["move", "Next move"], ["plan", "Full plan"]], () => s.hints, (v) => {
     s.hints = v;
     app.settingsChanged("display");

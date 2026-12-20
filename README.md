@@ -64,8 +64,10 @@ main page is replaced by the same note.
   (nothing where it tops out). Once no building move is expected to add at least ~10% to the chain it can fire now,
   i.e. building on near the top would only risk it, it fires. Once the chain has 4+ links it only plays moves that keep
   85% of it (or set up a fire with the visible pairs), the least damaging one if none does, and when every building
-  move tops out it fires the bigger of what pops now and what the visible pairs set up. Menu > Bot: hints on the board
-  (off, next move, or the full plan numbered 1-2-3) and the "Bot move"
+  move tops out it fires the bigger of what pops now and what the visible pairs set up. Menu > Bot > When to fire picks
+  this "Extend" style (default) or "Fire ASAP" (`SIM_PRESETS.solo_asap`, `fire_asap`): it sets off the chain the board
+  holds as soon as a placement pops it, with this pair or along the visible pairs. Also in Menu > Bot: hints on the
+  board (off, next move, or the full plan numbered 1-2-3) and the "Bot move"
   button (plays its move for the current pair at once; key B). Its plan and sample count show in the info panel.
 - **Undo / redo** through placements (in Edit mode: through edits). Options, layout, the game in progress and saved
   positions stay in the browser (localStorage). Adding the page to the Home Screen runs it full screen.

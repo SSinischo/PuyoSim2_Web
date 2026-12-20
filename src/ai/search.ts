@@ -75,6 +75,9 @@ export interface Preset {
   /** With build_only: fire the main chain (2+ links) once it is worth more than this fraction of what any building
    * move is expected to keep (averaged over sampled futures, a future that tops out keeping nothing). 0 = off. */
   keep_fire: number;
+  /** With build_only: fire the current main chain (2+ links, most of the board's potential) as soon as a placement pops
+   * it, now or with the pairs in view, instead of extending it. */
+  fire_asap: boolean;
   /** Keep sampling futures until the session is dropped (thinking continuously), instead of stopping at a count. */
   endless: boolean;
 }
@@ -85,7 +88,7 @@ export function makePreset(o: Partial<Preset> & { key: string; label: string }):
     noise: 0, blunder: 0, variety: 0, counter: true, kill: true, crowd: 56, verify: false, resp_width: 20,
     resp_samples: 3, garbage_sim: false, all_clear_value: 0, absorb_rows: 0, followup: false, crush_moves: 0,
     crush_garbage: 12, ac_caution: 0, harass_min: 6, harass_max_chain: 3, openers: [], opener_value: 150,
-    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, build_only: false, keep_fire: 0, endless: false, ...o,
+    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, build_only: false, keep_fire: 0, fire_asap: false, endless: false, ...o,
   };
 }
 
@@ -128,6 +131,11 @@ export const SIM_PRESETS: Record<string, Preset> = {
     about: "Maximum's search that keeps building as long as the chain can grow and thinks until you move; fires once "
       + "building would cost the chain more than it adds.",
     build_only: true, keep_fire: 0.9, endless: true,
+  }),
+  solo_asap: makePreset({
+    ...PRESETS.max, key: "solo_asap", label: "Maximum, solo, fires at once",
+    about: "Maximum's search that thinks until you move and fires its current chain as soon as it can.",
+    build_only: true, keep_fire: 0.9, fire_asap: true, endless: true,
   }),
 };
 
@@ -601,7 +609,7 @@ export class SearchSession implements Session {
       let pool = build.filter((m) => deadFrac(m) < 0.5);
       // don't break a real chain: only moves that keep most of it (or set up a fire with the pairs in view). Sampled
       // futures know their pairs, so they rebuild a broken chain too easily to be trusted with this.
-      if (p.keep_fire > 0 && this.curPot[1] >= KEEP_MIN_CHAIN && pool.length) {
+      if ((p.keep_fire > 0 || p.fire_asap) && this.curPot[1] >= KEEP_MIN_CHAIN && pool.length) {
         const hold = (m: number) => Math.max(R.pot[m * 3], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
         const held = pool.filter((m) => hold(m) >= KEEP_RATIO * this.curPot[0]);
         if (held.length) pool = held;
@@ -790,6 +798,13 @@ export class SearchSession implements Session {
 
     // -- big enough, or cannot realistically grow
     if (p.build_only) {
+      if (p.fire_asap) {
+        // fire the chain the board holds now, as soon as it pops (with this pair, else along the pairs in view)
+        const full = Math.max(1, KEEP_RATIO * this.curPot[0]);
+        if (bestNow !== null && bestNow[2] >= 2 && bestNow[1] >= full && (bestLater === null || bestNow[1] >= KEEP_RATIO * bestLater[1]))
+          return fire(bestNow, "fire", "fires the chain as soon as it can");
+        if (bestLater !== null && bestLater[2] >= 2 && bestLater[1] >= full) return fire(bestLater, "fire", "fires the chain as soon as it can");
+      }
       // build as high as it can, but fire before building costs the chain more than it adds
       if (p.keep_fire > 0 && bestNow !== null && bestNow[2] >= 2 && bestBuild !== null) {
         let expKeep = 0;

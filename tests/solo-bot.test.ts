@@ -28,6 +28,7 @@ function firstChain(ai: SearchAI, seed: number, steps: number, maxMoves = 80) {
 describe("solo builder bot", () => {
   it("is reachable by spec and thinks without a fixed end", () => {
     expect(resolveSpec("search:solo")).toEqual({ type: "search", key: "solo" });
+    expect(resolveSpec("search:solo_asap")).toEqual({ type: "search", key: "solo_asap" });
     const light = makePreset({ ...SIM_PRESETS.solo, key: "t", label: "t", width: 12, depth: 5, futures: 2 });
     const ai = new SearchAI(light, 1);
     const m = new Match({ seed: 3, kinds: ["puyo"] });
@@ -55,5 +56,13 @@ describe("solo builder bot", () => {
     const on = res[11];
     console.log(`seed 11: ${off.chain}-chain building on, ${on.chain}-chain firing in time`);
     expect(on.chain).toBeGreaterThan(off.chain);
+
+    // "Fire ASAP" sets off the chain it has as soon as it pops, long before the extending bot would
+    const asap = makePreset({ ...SIM_PRESETS.solo_asap, key: "t", label: "t", width: 24, depth: 7, futures: 3, endless: false });
+    const fast = firstChain(new SearchAI(asap, 11), 11, 4);
+    console.log(`seed 11: fire ASAP ${fast.chain}-chain after ${fast.moves} pairs`);
+    expect(fast.alive).toBe(true);
+    expect(fast.chain).toBeGreaterThanOrEqual(2);
+    expect(fast.moves).toBeLessThan(on.moves);
   }, 240000);
 });

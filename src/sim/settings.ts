@@ -23,6 +23,7 @@ export interface SimSettings {
   seed: number | null; // fixed sequence seed, or null for a new one each game
   hints: string; // bot hints on the board: "off", "move" (next placement) or "plan" (its planned placements, numbered)
   bot_button: boolean; // show the "Bot move" button
+  bot_fire: string; // when the bot fires: "extend" (builds as high as it can) or "asap" (fires its current chain at once)
 }
 
 export const DEFAULT_SETTINGS: SimSettings = {
@@ -45,6 +46,7 @@ export const DEFAULT_SETTINGS: SimSettings = {
   seed: null,
   hints: "off",
   bot_button: true,
+  bot_fire: "extend",
 };
 
 const KEY = "sim:settings";
@@ -58,6 +60,7 @@ export function loadSettings(): SimSettings {
   s.colors = Math.max(3, Math.min(5, Math.round(s.colors)));
   s.next_visible = Math.max(0, Math.min(5, Math.round(s.next_visible)));
   if (!["off", "move", "plan"].includes(s.hints)) s.hints = "off";
+  if (!["extend", "asap"].includes(s.bot_fire)) s.bot_fire = "extend";
   return s;
 }
 
