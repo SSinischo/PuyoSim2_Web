@@ -740,11 +740,13 @@ export class TLabGame {
       this.prevOpenerPlan = plan;
       return;
     }
-    // No plan matched — either we just finished the opener or went off book!
-    if (afterPlacement && prev && prev.placed + 1 >= prev.total && prev.left.size <= 1) {
-      this.opener.stagesCompleted++;
-      this.opener.placed = prev.total;
-      this.opener.total = prev.total;
+    // No plan matched — either we finished the opener (or its continuation bag ended) or went off book!
+    if (afterPlacement && prev && ((prev.placed + 1 >= prev.total && prev.left.size <= 1) || this.opener.stagesCompleted > 0)) {
+      if (prev.placed + 1 >= prev.total && prev.left.size <= 1) {
+        this.opener.stagesCompleted++;
+        this.opener.placed = prev.total;
+        this.opener.total = prev.total;
+      }
       this.opener.status = "complete";
       this.opener.message = `Opener complete! (${this.opener.mistakes === 0 ? "Clean build!" : `${this.opener.mistakes} mistake(s)`})`;
       recordOpenerCompletion(prev.stage.opener, this.opener.mistakes === 0, this.opener.elapsedMs);
