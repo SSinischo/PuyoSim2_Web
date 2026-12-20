@@ -188,3 +188,99 @@ a { color: var(--accent); }
 .note-sheet { padding-top: 0; }
 .note-sheet .sh-help { padding: 12px 0 4px; }
 .note-ok { display: block; width: 100%; min-height: 44px; margin-top: 6px; }
+
+/* ------------------------------------------------------------------ Lab switcher, Challenges, High scores & Tetris Lab */
+.tb-btn.lab-switch { aspect-ratio: auto; padding: 0 2.2cqh; font-size: clamp(10px, 31cqh, 15px); font-weight: 700;
+  color: #bcd4ff; border-color: #36507d; background: linear-gradient(#21304c, #172238); white-space: nowrap; }
+.tb-btn.ch-pill { aspect-ratio: auto; padding: 0 2cqh; font-size: clamp(10px, 31cqh, 15px); font-weight: 700;
+  color: #ffe2a0; border-color: #8a6c2b; background: linear-gradient(#3f3218, #28200f); white-space: nowrap; gap: 4px; display: flex; align-items: center; }
+
+.ch-hud { margin: .25em 0 .4em; padding: .42em .55em; border-radius: 9px; background: linear-gradient(135deg, rgba(79,143,247,.16), rgba(245,188,71,.12));
+  border: 1px solid #3c547d; }
+.ch-hud-top { display: flex; justify-content: space-between; align-items: baseline; gap: .4em; }
+.ch-hud-name { font-weight: 700; color: var(--warn); font-size: .92em; }
+.ch-hud-clock { font-weight: 700; font-size: 1.15em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ch-hud-clock.low { color: var(--bad); }
+.ch-hud-goal { font-size: .88em; color: #dbe6f8; margin-top: .18em; font-variant-numeric: tabular-nums; }
+.ch-hud-best { font-size: .78em; color: var(--ink2); margin-top: .12em; }
+.ch-hud-acts { display: flex; gap: .35em; margin-top: .35em; }
+.ch-hud-acts button { flex: 1; padding: .28em .4em; font-size: .8em; font-weight: 600; border-radius: 7px; }
+
+/* challenge picker cards inside menu */
+.ch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 7px; margin-bottom: 10px; }
+.ch-card { text-align: left; padding: 9px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 2px; }
+.ch-card b { font-size: 13.5px; color: var(--ink); }
+.ch-card small { font-size: 11.5px; color: var(--ink2); line-height: 1.3; }
+.ch-card.on { background: #1e2d48; border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(79,143,247,.4); }
+.ch-card.on b { color: #b7d3ff; }
+.ch-desc { padding: 8px 10px; border-radius: 9px; background: #131924; border: 1px solid #222c3f; margin-bottom: 8px; font-size: 13px; color: #cdd8ea; line-height: 1.4; }
+.sheet input[type=number], .sheet select { background: var(--field); border: 1px solid #2a3447; border-radius: 9px; padding: 7px 10px;
+  color: var(--ink); font: inherit; font-size: 15px; min-height: 36px; -webkit-user-select: text; user-select: text; }
+.sheet input[type=number] { width: 92px; }
+.sheet select { max-width: 240px; }
+
+/* high score cards & tables */
+.hs-wrap { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.hs-card { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px; }
+.hs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.hs-title b { display: block; font-size: 14px; color: var(--ink); }
+.hs-title small { display: block; font-size: 11.5px; color: var(--ink2); }
+.hs-clear { padding: 4px 10px; font-size: 12px; min-height: 28px; }
+.hs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.hs-table th { color: var(--muted); font-weight: 600; text-align: left; padding: 2px 4px 4px; font-size: 11px; text-transform: uppercase; }
+.hs-table td { padding: 4px; border-top: 1px solid #202838; vertical-align: middle; }
+.hs-table tr.hs-new td { background: rgba(63, 209, 139, .14); }
+.hs-table td b { color: var(--ink); }
+.hs-table td small { color: var(--ink2); }
+.hs-others summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 13px; padding: 4px 0 6px; }
+.hs-others .hs-card { margin-top: 6px; }
+
+/* run summary modal */
+.summary-sheet .sum-hero { text-align: center; padding: 14px 10px; margin: 10px 0; border-radius: 14px;
+  background: linear-gradient(160deg, #182338, #111724); border: 1px solid #2c3d5e; }
+.summary-sheet .sum-hero.won { border-color: #2f7d57; background: linear-gradient(160deg, #162b26, #111920); }
+.sum-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  background: #273754; color: #b9d4ff; margin-bottom: 6px; }
+.sum-badge.new { background: linear-gradient(#f5bc47, #d6931e); color: #161106; }
+.sum-reason { color: var(--ink2); font-size: 13px; font-weight: 600; }
+.sum-big { font-size: 32px; font-weight: 800; color: var(--ink); margin: 4px 0; font-variant-numeric: tabular-nums; }
+.sum-sub { font-size: 13px; color: var(--ink2); }
+.sum-mods { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.sum-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 7px; margin: 10px 0; }
+.sum-stat { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 7px 9px; }
+.sum-stat span { display: block; font-size: 11px; color: var(--ink2); text-transform: uppercase; letter-spacing: .04em; }
+.sum-stat b { display: block; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.sum-lb { margin: 10px 0; }
+
+/* Tetris Lab specific */
+.tblock { width: min(64cqw, 64cqh); height: min(64cqw, 64cqh); border-radius: 16%; display: block;
+  box-shadow: inset 0 3px 0 rgba(255,255,255,.32), inset 0 -3px 0 rgba(0,0,0,.35); }
+.tb1 { background: #30c7e8; } /* I */
+.tb2 { background: #f2cf33; } /* O */
+.tb3 { background: #ad59e8; } /* T */
+.tb4 { background: #42cc64; } /* S */
+.tb5 { background: #eb4956; } /* Z */
+.tb6 { background: #4678f2; } /* J */
+.tb7 { background: #f08c2e; } /* L */
+.tb8 { background: #7f8ea3; } /* Garbage */
+.pb-hold { background: radial-gradient(circle at 50% 35%, #2d4c5c, #1a2d38); border-color: #467e99; color: #bdeeff; }
+.holdbtn { position: absolute; inset: 3cqmin; display: flex; align-items: center; justify-content: center; gap: .4em;
+  font-size: clamp(13px, 34cqh, 20px); font-weight: 700; border-radius: 12px; color: #cdeeff;
+  background: linear-gradient(#244b66, #163144); border-color: #3d7ba3; }
+.holdbtn.down { filter: brightness(1.4); }
+.i-opener { margin: .35em 0; padding: .42em .55em; border-radius: 9px; background: rgba(173, 89, 232, .12);
+  border: 1px solid #593578; font-size: .86em; line-height: 1.35; }
+.i-opener b { color: #dfb6ff; }
+.i-opener .op-ok { color: var(--good); font-weight: 700; }
+.i-opener .op-warn { color: var(--bad); font-weight: 700; }
+.i-opener-acts { display: flex; gap: .35em; margin-top: .35em; flex-wrap: wrap; }
+.i-opener-acts button { padding: .28em .55em; font-size: .84em; font-weight: 600; border-radius: 7px; }
+.tclear-list { display: flex; flex-direction: column; gap: 3px; margin-top: .35em; }
+.tclear-row { display: flex; justify-content: space-between; align-items: baseline; gap: .4em; font-size: .86em;
+  padding: .18em .35em; border-radius: 6px; background: rgba(255,255,255,.03); }
+.tclear-row.big { background: rgba(173, 89, 232, .15); }
+.tclear-row.pc { background: rgba(63, 209, 139, .18); }
+.tclear-row b { color: var(--ink); }
+.tclear-row small { color: var(--ink2); font-variant-numeric: tabular-nums; }
+body[data-mode=opener] .seg button.on { background: #3b2454; box-shadow: inset 0 0 0 1px #8a56bd; color: #ebd4ff; }

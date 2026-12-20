@@ -1,18 +1,21 @@
 /** The mobile sim's page: panels (board, queue, info, on-screen controls, edit tools, toolbar), touch and keyboard
  * input, the frame loop, autosave and shared links. Single player only: no AI is loaded on this page. */
-import { SimGame, Report, SavedGame } from "./game";
+import { SimGame, Report, SavedGame, PuyoChallengeState, firstPopsDims, analyzeChainDims, boardToStringDims } from "./game";
 import { loadSettings, saveSettings, SimSettings, Mode } from "./settings";
 import { LayoutManager, PanelId, PANEL_IDS, fitGrid } from "./layout";
 import { boardGeo, cellAt, columnAt, drawField, drawEditField, drawQueue, queueHit, BoardGeo, QueueSlot } from "./render";
-import { analyzeChain, firstPops, ChainResult, decodePosition } from "./chain";
+import { ChainResult, decodePosition } from "./chain";
 import { openMenu } from "./menu";
 import { icon } from "./icons";
 import { storage } from "../util/storage";
-import { isTablet, switchToPcView } from "../util/device";
-import { boardToString } from "../puyo/core";
+import { isMobile, isTablet, switchToPcView } from "../util/device";
+import { Match, Player } from "../puyo/engine";
 import { BLOB, theme } from "../ui/draw";
 import { drawGarbageIndicator, planCells } from "../ui/board";
 import { PH_FALL } from "../puyo/phases";
+import { puyoChallengeMeta, puyoChallengeName, puyoModifierScope } from "./challenges";
+import { formatMetric, formatTimeMs, getBestEntry } from "./highscores";
+import { labUrl, rememberLab, showRunSummary } from "./labUi";
 import type { SimBot } from "./bot";
 
 const SAVE_KEY = "sim:game";
@@ -48,7 +51,7 @@ export class SimApp {
   editBtns = new Map<string, HTMLButtonElement>();
   menuOpen = false;
   lastPlayMode: Mode = "paused";
-  private geo: BoardGeo = { c: 1, x0: 0, y0: 0 };
+  private geo: BoardGeo = { c: 1, x0: 0, y0: 0, cols: 6, vis: 12, h: 13 };
   private slots: QueueSlot[] = [];
   private last = 0;
   private clock = 0;
@@ -65,11 +68,14 @@ export class SimApp {
   private botPending = false; // "Bot move" pressed; plays as soon as the bot is ready
   private posKey = ""; // the position the player is looking at (what the bot should think about)
   botBtn!: HTMLButtonElement;
+  chHud!: HTMLDivElement;
 
   constructor(root: HTMLElement) {
+    rememberLab("puyo");
     this.s = loadSettings();
     if (this.s.mode !== "edit") this.lastPlayMode = this.s.mode;
     this.g = new SimGame(this.s);
+    this.g.onChallengeEnd = (st) => this.onChallengeEnd(st);
     root.className = "sim";
     this.stage = el("div", "stage");
     root.append(this.stage);
@@ -84,9 +90,11 @@ export class SimApp {
     this.queueCv = el("canvas", "cv");
     this.panels.queue.append(this.queueCv);
     this.infoHead = el("div", "i-head");
+    this.chHud = el("div", "ch-hud");
+    this.chHud.style.display = "none";
     this.iconCv = el("canvas", "i-icons");
     this.infoBody = el("div", "i-body scroll");
-    this.panels.info.append(this.infoHead, this.infoBody);
+    this.panels.info.append(this.infoHead, this.chHud, this.infoBody);
     this.buildPads();
     this.buildPalette();
     this.buildEditbar();
@@ -99,7 +107,7 @@ export class SimApp {
     root.append(this.fab);
     this.lm = new LayoutManager(this.stage, this.panels, () => this.s.mode);
     this.lm.onDone = () => this.relayout();
-    this.lm.hiddenByOption = (id) => id === "bot" && !this.s.bot_button;
+    this.lm.hiddenByOption = (id) => id === "bot" && (!this.s.bot_button || !this.g.isClassicBoard || this.g.isChallenge);
     this.boardInput();
     this.queueInput();
     this.keyboard();
@@ -153,6 +161,15 @@ export class SimApp {
     this.redoBtn.setAttribute("aria-label", "Redo");
     this.redoBtn.addEventListener("click", () => this.g.redo());
     t.append(menu, seg, this.nextBtn, this.undoBtn, this.redoBtn);
+    const sw = el("button", "tb-btn lab-switch", "Tetris");
+    sw.setAttribute("aria-label", "Switch to Tetris Lab");
+    sw.title = "Open Tetris Lab";
+    sw.addEventListener("click", () => {
+      this.saveNow();
+      rememberLab("tetris");
+      location.href = labUrl("tetris");
+    });
+    t.append(sw);
     if (isTablet()) {
       // tablets (an iPad with a keyboard, say) can switch to the full app
       const pc = el("button", "tb-btn pc", "PC");
@@ -163,6 +180,15 @@ export class SimApp {
         switchToPcView();
       });
       t.append(pc);
+    } else if (!isMobile()) {
+      const home = el("button", "tb-btn pc", "VS");
+      home.setAttribute("aria-label", "Back to Versus / Main App");
+      home.title = "Back to the full PuyoSim2 versus app";
+      home.addEventListener("click", () => {
+        this.saveNow();
+        location.href = "./";
+      });
+      t.append(home);
     }
   }
 
@@ -315,6 +341,7 @@ export class SimApp {
     if (kind === "new") {
       this.g.newGame();
       this.buildPalette();
+      this.lm.apply();
     } else this.g.syncRules();
     this.predictKey = "";
     this.uiSig = "";
@@ -472,7 +499,7 @@ export class SimApp {
 
   // ------------------------------------------------------------------ bot
   private botWanted(): boolean {
-    return this.s.hints !== "off" || this.s.bot_button;
+    return this.g.isClassicBoard && !this.g.isChallenge && (this.s.hints !== "off" || this.s.bot_button);
   }
 
   /** Keep the bot thinking about the position on screen, and play a pending "Bot move" once it is ready. */
@@ -494,16 +521,17 @@ export class SimApp {
       }
       return;
     }
-    const p = g.p;
-    if (s.mode === "edit" || g.m.over) {
+    const p = g.p as Player;
+    const m = g.m as Match;
+    if (s.mode === "edit" || m.over) {
       this.bot.stop();
       this.botPending = false;
       return;
     }
     if (p.phase !== PH_FALL || !p.piece || g.halted) return;
-    const pairs = [0, 1, 2].map((k) => g.m.pair(p.pair_idx + k).join("")).join("");
-    this.posKey = [p.moves, p.pair_idx, boardToString(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0, s.bot_fire].join("|");
-    this.bot.think(this.posKey, () => g.m.observe(0), s.bot_fire);
+    const pairs = [0, 1, 2].map((k) => m.pair(p.pair_idx + k).join("")).join("");
+    this.posKey = [p.moves, p.pair_idx, boardToStringDims(p.board), pairs, p.pending, p.all_clear ? 1 : 0, s.target_points, s.fever ? 1 : 0, s.bot_fire].join("|");
+    this.bot.think(this.posKey, () => m.observe(0), s.bot_fire);
     // "Bot move" pressed before the bot had any answer for this pair: play its first answer as soon as it arrives
     if (this.botPending && this.botDecision()) this.playBotNow();
   }
@@ -544,39 +572,47 @@ export class SimApp {
 
   private predict(): { rep: ChainResult; first: Int8Array | null } {
     const b = this.g.editBoard;
-    const k = boardToString(b) + "|" + this.s.target_points;
+    const k = `${this.g.cols}x${this.g.vis}|` + boardToStringDims(b) + "|" + this.s.target_points;
     if (k !== this.predictKey || !this.predictVal) {
       this.predictKey = k;
-      this.predictVal = { rep: analyzeChain(b, this.s.target_points), first: firstPops(b) };
+      this.predictVal = {
+        rep: analyzeChainDims(b, this.g.cols, this.g.vis, this.s.target_points),
+        first: firstPopsDims(b, this.g.cols, this.g.vis),
+      };
     }
     return this.predictVal;
   }
 
   private render() {
     const g = this.g, s = this.s;
-    const edit = s.mode === "edit";
+    const edit = s.mode === "edit" && !g.isChallenge;
     if (this.lm.shown("board") || this.lm.editing) {
       const [ctx, w, h] = this.canvas(this.boardCv);
-      this.geo = boardGeo(w, h);
+      this.geo = boardGeo(w, h, g.cols, g.vis);
       if (edit && g.editState === "editing") {
         drawEditField(ctx, this.geo, g.editBoard, s.edit_preview ? this.predict().first : null, this.clock);
       } else if (edit && g.em && g.ep) {
         const ep = g.ep;
         drawField(ctx, this.geo, ep, g.em.frame, {
-          ghost: false, popGlow: false, preview: g.halted ? firstPops(ep.board) : null, glowFrame: this.clock, popup: g.editPopup,
+          ghost: false, popGlow: false, preview: g.halted ? firstPopsDims(ep.board, g.cols, g.vis) : null, glowFrame: this.clock, popup: g.editPopup,
         });
       } else {
         const p = g.p;
         let plan: [number, number, number][][] | null = null;
-        const d = s.hints !== "off" ? this.botDecision() : null;
+        const d = s.hints !== "off" && g.isClassicBoard && !g.isChallenge ? this.botDecision() : null;
         if (d && p.phase === PH_FALL && p.piece) {
           let moves = s.hints === "plan" && d.plan.length && d.plan[0] === d.move ? d.plan : [d.move];
           moves = moves.slice(0, 6);
           plan = planCells(p.board, moves.map((_, k) => g.m.pair(p.pair_idx + k)), moves);
         }
+        const res: [string, string] | null = g.m.over
+          ? g.ch.active
+            ? [g.ch.won ? "COMPLETE!" : g.ch.reason.toUpperCase(), g.ch.won ? theme.GOOD : theme.WARN]
+            : ["GAME OVER", theme.BAD]
+          : null;
         drawField(ctx, this.geo, p, g.m.frame, {
-          ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPops(p.board) : null, glowFrame: this.clock,
-          popup: g.popup, result: g.m.over ? ["GAME OVER", theme.BAD] : null, pending: true, plan,
+          ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPopsDims(p.board, g.cols, g.vis) : null, glowFrame: this.clock,
+          popup: g.popup, result: res, pending: true, plan,
         });
       }
     }
@@ -586,7 +622,102 @@ export class SimApp {
       this.slots = drawQueue(ctx, w, h, g.queuePairs(n), edit);
     }
     this.renderUi();
+    this.renderChallengeHud();
     this.renderInfo();
+  }
+
+  private onChallengeEnd(st: PuyoChallengeState) {
+    const c = this.s.challenge;
+    const meta = puyoChallengeMeta(c.id, c);
+    const scope = puyoModifierScope(c, {
+      cols: this.g.cols, rows: this.g.vis, colors: this.s.colors, first3: this.s.first3,
+      target_points: this.s.target_points, fever: this.s.fever, fall_interval: this.s.fall_interval,
+    });
+    const p = this.g.p;
+    let value = p.score;
+    if (c.id === "chain_crucible") value = st.bestChain;
+    else if (c.id === "pop_blitz") value = st.elapsedMs;
+    else if (c.id === "chain_ladder") value = st.ladderCleared;
+    else if (c.id === "garbage_gauntlet") value = c.target_garbage > 0 ? st.elapsedMs : st.garbageCleared;
+
+    this.menuOpen = true;
+    showRunSummary({
+      title: puyoChallengeName(c),
+      subtitle: `${this.g.cols}×${this.g.vis} Puyo Lab`,
+      won: st.won,
+      reason: st.reason,
+      metric: meta.metric,
+      value,
+      elapsedMs: st.elapsedMs,
+      stats: [
+        ["Score", fmt(p.score)],
+        ["Max Chain", `${p.max_chain}`],
+        ["Pairs", `${p.moves}`],
+        ["Blobs Popped", `${st.blobsPopped}`],
+      ],
+      modLabel: scope.label,
+      record: st.record,
+      onRetry: () => {
+        this.menuOpen = false;
+        this.last = 0;
+        this.g.newGame();
+        this.uiSig = "";
+        this.infoSig = "";
+      },
+      onFreePlay: () => {
+        this.menuOpen = false;
+        this.last = 0;
+        this.s.challenge.id = "free";
+        this.settingsChanged("new");
+      },
+      onClose: () => {
+        this.menuOpen = false;
+        this.last = 0;
+      },
+    });
+  }
+
+  private renderChallengeHud() {
+    const g = this.g;
+    if (!g.ch.active) {
+      if (this.chHud.style.display !== "none") this.chHud.style.display = "none";
+      return;
+    }
+    this.chHud.style.display = "";
+    const c = this.s.challenge;
+    const meta = puyoChallengeMeta(c.id, c);
+    const scope = puyoModifierScope(c, {
+      cols: g.cols, rows: g.vis, colors: this.s.colors, first3: this.s.first3,
+      target_points: this.s.target_points, fever: this.s.fever, fall_interval: this.s.fall_interval,
+    });
+    const best = getBestEntry(scope.key);
+    const isCountdown = !!meta.timed || (c.id === "chain_ladder" && c.ladder_style === "timed");
+    const clockStr = isCountdown
+      ? formatTimeMs(g.ch.remainingMs)
+      : c.id === "chain_ladder"
+        ? `${g.ch.ladderMovesLeft} pairs left`
+        : formatTimeMs(g.ch.elapsedMs);
+    const low = isCountdown && g.ch.remainingMs < 15000;
+    const goal = g.challengeMetricText();
+    const bestStr = best ? `Best: ${formatMetric(best.value, meta.metric)}` : "No record yet for these settings";
+    const key = [puyoChallengeName(c), clockStr, goal, bestStr, g.ch.finished].join("|");
+    if (this.chHud.dataset.sig === key) return;
+    this.chHud.dataset.sig = key;
+    this.chHud.innerHTML =
+      `<div class="ch-hud-top"><span class="ch-hud-name">${puyoChallengeName(c)}</span>` +
+      `<span class="ch-hud-clock ${low ? "low" : ""}">${clockStr}</span></div>` +
+      `<div class="ch-hud-goal">${goal}</div>` +
+      `<div class="ch-hud-best">${bestStr}</div>` +
+      `<div class="ch-hud-acts"><button data-act="retry">Restart</button><button data-act="free">Free Play</button></div>`;
+    this.chHud.querySelector('[data-act="retry"]')?.addEventListener("click", () => {
+      this.g.newGame();
+      this.uiSig = "";
+      this.infoSig = "";
+    });
+    this.chHud.querySelector('[data-act="free"]')?.addEventListener("click", () => {
+      this.s.challenge.id = "free";
+      this.settingsChanged("new");
+    });
   }
 
   /** Toolbar and tool states (cheap DOM updates only when something changed). */
@@ -594,10 +725,13 @@ export class SimApp {
     const g = this.g, s = this.s;
     const botReady = !!this.botDecision();
     const sig = [s.mode, g.canUndo(), g.canRedo(), g.halted, g.brush, g.editState, this.lm.editing, s.colors, this.botPending,
-      botReady, !!this.bot, g.m.over, g.p.phase === PH_FALL].join("|");
+      botReady, !!this.bot, g.m.over, g.p.phase === PH_FALL, g.isChallenge, g.cols, g.vis].join("|");
     if (sig === this.uiSig) return;
     this.uiSig = sig;
-    for (const [m, b] of this.modeBtns) b.classList.toggle("on", m === s.mode);
+    for (const [m, b] of this.modeBtns) {
+      b.classList.toggle("on", m === s.mode);
+      b.disabled = g.isChallenge && m !== "live";
+    }
     this.undoBtn.disabled = !g.canUndo();
     this.redoBtn.disabled = !g.canRedo();
     this.nextBtn.style.display = g.halted ? "" : "none";
@@ -654,9 +788,10 @@ export class SimApp {
 
     let head = "";
     if (!edit) {
-      head += `<div class="i-score"><span>Score</span><b>${fmt(p.score)}</b></div>`;
+      const dimTag = !g.isClassicBoard ? ` · ${g.cols}×${g.vis}` : "";
+      head += `<div class="i-score"><span>Score${dimTag}</span><b>${fmt(p.score)}</b></div>`;
     } else {
-      head += `<div class="i-score edit"><span>${g.editState === "editing" ? "Editing" : g.editState === "running" ? "Running" : "Result"}</span></div>`;
+      head += `<div class="i-score edit"><span>${g.editState === "editing" ? `Editing ${g.cols}×${g.vis}` : g.editState === "running" ? "Running" : "Result"}</span></div>`;
     }
     this.infoHead.innerHTML = head;
 

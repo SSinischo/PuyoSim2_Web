@@ -17,12 +17,11 @@ export function showDesktopNoteOnce() {
   head.className = "sh-head";
   const title = document.createElement("div");
   title.className = "sh-title";
-  title.textContent = "Welcome to PuyoSim";
+  title.textContent = "Welcome to Puyo & Tetris Lab";
   head.append(title);
   const body = document.createElement("div");
   body.className = "sh-help";
-  body.innerHTML = `<p>This is the mobile version: single-player play, a board editor, chain breakdowns and a bot
-for hints.</p>` + (isTablet()
+  body.innerHTML = `<p>This is the single-player Lab for mobile and desktop: Puyo Lab (with custom board sizes like Tiny Puyo), Tetris Lab (with an Opening Trainer), board editors, challenge modes, high scores and AI hints.</p>` + (isTablet()
     ? `<p><b>There's more in the PC view:</b> tap <b>PC</b> in the toolbar for ${DESKTOP_FEATURES}. It works best with a
 keyboard; its Mobile view button brings you back here.</p>`
     : `<p><b>There's more on desktop:</b> open this site in a computer's browser for ${DESKTOP_FEATURES}.</p>`);

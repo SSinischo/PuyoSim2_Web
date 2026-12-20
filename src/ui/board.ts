@@ -14,15 +14,24 @@ const WHITE: RGB = [255, 255, 255];
 type Ctx = CanvasRenderingContext2D;
 
 export class FieldPainter {
-  constructor(public p: Ctx, public x0: number, public y0: number, public c: number) {}
+  readonly cols: number;
+  readonly vis: number;
+  readonly h: number;
+  readonly spawnX: number;
+  constructor(public p: Ctx, public x0: number, public y0: number, public c: number, cols = W, vis = VIS) {
+    this.cols = cols;
+    this.vis = vis;
+    this.h = vis + 1;
+    this.spawnX = Math.floor((cols - 1) / 2);
+  }
   cx(col: number) {
     return this.x0 + (col + 0.5) * this.c;
   }
   cy(row: number) {
-    return this.y0 + (H - row - 0.5) * this.c;
+    return this.y0 + (this.h - row - 0.5) * this.c;
   }
   rect(): Rect {
-    return { x: this.x0, y: this.y0 + this.c, w: W * this.c, h: VIS * this.c };
+    return { x: this.x0, y: this.y0 + this.c, w: this.cols * this.c, h: this.vis * this.c };
   }
 
   background() {
@@ -41,18 +50,18 @@ export class FieldPainter {
     p.strokeStyle = rgba(theme.GRID, 0.75);
     p.lineWidth = 1;
     p.beginPath();
-    for (let i = 1; i < W; i++) {
+    for (let i = 1; i < this.cols; i++) {
       const x = Math.round(this.x0 + i * c) + 0.5;
       p.moveTo(x, r.y);
       p.lineTo(x, r.y + r.h);
     }
-    for (let j = 1; j < VIS; j++) {
+    for (let j = 1; j < this.vis; j++) {
       const y = Math.round(r.y + j * c) + 0.5;
       p.moveTo(r.x, y);
       p.lineTo(r.x + r.w, y);
     }
     p.stroke();
-    const m = c * 0.28, sx = this.cx(SPAWN_X), sy = this.cy(VIS - 1);
+    const m = c * 0.28, sx = this.cx(this.spawnX), sy = this.cy(this.vis - 1);
     p.lineCap = "round";
     for (const [w, a] of [[Math.max(4, c * 0.14), 0.22], [Math.max(1.8, c * 0.065), 0.72]]) {
       p.strokeStyle = rgba(theme.BAD, a);
@@ -75,7 +84,7 @@ export class FieldPainter {
   blobRim(col: number, row: number, colour: number, alpha = 1, scale = 1, glow = 0) {
     const p = this.p, c = this.c;
     const r = c * 0.455 * scale + Math.max(1, c * 0.035);
-    if (row >= VIS - 0.01) alpha *= 0.4;
+    if (row >= this.vis - 0.01) alpha *= 0.4;
     p.fillStyle = rgba(this.rimColour(colour, glow), alpha * 0.92);
     ellipse(p, this.cx(col), this.cy(row), r, r * 0.97);
     p.fill();
@@ -95,7 +104,7 @@ export class FieldPainter {
     const x = this.cx(col), y = this.cy(row);
     const rx = c * 0.455 * scale, ry = c * 0.44 * scale;
     const base = BLOB[colour] || theme.MUTED;
-    if (row >= VIS - 0.01) alpha *= 0.4;
+    if (row >= this.vis - 0.01) alpha *= 0.4;
     if (colour === 6) {
       const c0 = mix("#e8f1fb", WHITE, glow * 0.75), c1 = mix("#92a6bf", WHITE, glow * 0.65);
       const c2 = mix("#526378", "#c8ddf2", glow * 0.65), c3 = mix("#364354", "#9cb8d6", glow * 0.65);
@@ -202,18 +211,19 @@ export class FieldPainter {
       return [1, 0];
     };
     const off = (i: number) => (moving ? offset![i] : 0);
+    const cols = this.cols, vis = this.vis, hh = this.h;
     for (let pass = 0; pass < 2; pass++) {
-      for (let x = 0; x < W; x++) {
-        for (let y = 0; y < VIS; y++) {
-          const i = x * H + y;
+      for (let x = 0; x < cols; x++) {
+        for (let y = 0; y < vis; y++) {
+          const i = x * hh + y;
           const col = b[i];
           if (col === 0 || col === 6 || off(i) > 0) continue;
           const mk = isMarked(i);
           if (mk && bursting) continue;
           const [s, g] = look(i, mk);
           if (pass === 0) this.blobRim(x, y, col, 1, s, g);
-          const right = x + 1 < W ? i + H : -1;
-          const up = y + 1 < VIS ? i + 1 : -1;
+          const right = x + 1 < cols ? i + hh : -1;
+          const up = y + 1 < vis ? i + 1 : -1;
           for (const j of [right, up]) {
             if (j < 0 || b[j] !== col || off(j) > 0 || (bursting && isMarked(j))) continue;
             const x2 = j === right ? x + 1 : x, y2 = j === up ? y + 1 : y;
@@ -223,16 +233,16 @@ export class FieldPainter {
         }
       }
     }
-    for (let x = 0; x < W; x++) {
-      for (let y = 0; y < H; y++) {
-        const i = x * H + y;
+    for (let x = 0; x < cols; x++) {
+      for (let y = 0; y < hh; y++) {
+        const i = x * hh + y;
         const col = b[i];
         if (col === 0) continue;
         let yy = y;
         const isMoving = off(i) > 0;
         if (isMoving) {
           yy = y + off(i);
-          if (yy > H - 0.4) continue;
+          if (yy > hh - 0.4) continue;
         }
         const mk = isMarked(i);
         if (mk && bursting) {
@@ -240,7 +250,7 @@ export class FieldPainter {
           continue;
         }
         const [s, g] = look(i, mk);
-        const rimmed = col !== 6 && y < VIS && !isMoving;
+        const rimmed = col !== 6 && y < vis && !isMoving;
         this.blob(x, yy, col, 1, s, g, !rimmed);
       }
     }
@@ -248,7 +258,7 @@ export class FieldPainter {
 
   ghost(col: number, row: number, colour: number, label: string | null = null, alpha = 0.9) {
     const p = this.p, c = this.c;
-    if (row >= H) return;
+    if (row >= this.h) return;
     const x = this.cx(col), y = this.cy(row), r = c * 0.41;
     const base = BLOB[colour] || theme.MUTED;
     p.fillStyle = rgba(base, 0.18 * alpha);
@@ -268,7 +278,7 @@ export class FieldPainter {
 
   landingHint(col: number, row: number, colour: number, alpha = 0.45, glow = 0) {
     const p = this.p, c = this.c;
-    if (row >= VIS) return;
+    if (row >= this.vis) return;
     const x = this.cx(col), y = this.cy(row), r = c * 0.36;
     const base = BLOB[colour] || theme.MUTED;
     const lit = glow > 0 ? mix(lighter(base, 130), WHITE, glow * 0.65) : lighter(base, 130);

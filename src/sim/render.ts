@@ -1,5 +1,5 @@
-/** Canvas drawing for the mobile sim: the field (live engine state or an edited board) and the next-pair queue.
- * Built on the main app's field painter (ui/board.ts) so both look the same. */
+/** Canvas drawing for Puyo Lab: the field (live engine state or an edited board, classic or custom size)
+ * and the next-pair queue. Built on the main app's field painter (ui/board.ts) so both look the same. */
 import { Player, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, DX } from "../puyo/engine";
 import * as core from "../puyo/core";
 import { W, H, VIS, Board } from "../puyo/rules";
@@ -7,6 +7,9 @@ import {
   FieldPainter, popPreview, popPreviewGlow, garbageOffsets, dropOffsets, settleOffsets, drawPuyoPopup, drawResult, drawPair,
   drawGarbageIndicator,
 } from "../ui/board";
+import {
+  CustomPuyoPlayer, customDropOffsets, customGarbageOffsets, customSettleOffsets, getHeightsDims, popPreviewDims,
+} from "./customPuyo";
 import { theme, rgba, font, roundRect, linear, textIn } from "../ui/draw";
 
 type Ctx = CanvasRenderingContext2D;
@@ -15,25 +18,29 @@ export interface BoardGeo {
   c: number;
   x0: number;
   y0: number;
+  cols: number;
+  vis: number;
+  h: number;
 }
 
-/** Largest field that fits a w x h box (13 rows: the hidden row on top of the 12 visible ones). */
-export function boardGeo(w: number, h: number): BoardGeo {
-  const c = Math.max(4, Math.min((w - 12) / W, (h - 8) / H));
-  return { c, x0: (w - W * c) / 2, y0: (h - H * c) / 2 };
+/** Largest field that fits a w x h box (vis + 1 rows: the hidden row on top of the visible ones). */
+export function boardGeo(w: number, h: number, cols = W, vis = VIS): BoardGeo {
+  const rows = vis + 1;
+  const c = Math.max(4, Math.min((w - 12) / cols, (h - 8) / rows));
+  return { c, x0: (w - cols * c) / 2, y0: (h - rows * c) / 2, cols, vis, h: rows };
 }
 
-/** Field cell under a point, or null. Row 12 is the hidden row. */
+/** Field cell under a point, or null. Row `vis` is the hidden row. */
 export function cellAt(g: BoardGeo, px: number, py: number): [number, number] | null {
   const col = Math.floor((px - g.x0) / g.c);
-  const row = H - 1 - Math.floor((py - g.y0) / g.c);
-  if (col < 0 || col >= W || row < 0 || row >= H) return null;
+  const row = g.h - 1 - Math.floor((py - g.y0) / g.c);
+  if (col < 0 || col >= g.cols || row < 0 || row >= g.h) return null;
   return [col, row];
 }
 
 export function columnAt(g: BoardGeo, px: number): number | null {
   const col = Math.floor((px - g.x0) / g.c);
-  return col >= 0 && col < W ? col : null;
+  return col >= 0 && col < g.cols ? col : null;
 }
 
 export interface FieldOpts {
@@ -47,23 +54,33 @@ export interface FieldOpts {
   plan?: [number, number, number][][] | null; // bot hint: where its planned placements rest, one entry per move
 }
 
-/** A field from live engine state (port of drawPlayer with the sim's options). */
-export function drawField(p: Ctx, g: BoardGeo, pl: Player, frame: number, o: FieldOpts) {
-  const { c: cell, x0, y0 } = g;
-  const fp = new FieldPainter(p, x0, y0, cell);
+/** A field from live engine state (supports both standard 6x12 Player and custom-size CustomPuyoPlayer). */
+export function drawField(p: Ctx, g: BoardGeo, pl: Player | CustomPuyoPlayer, frame: number, o: FieldOpts) {
+  const { c: cell, x0, y0, cols, vis, h } = g;
+  const isCustom = pl instanceof CustomPuyoPlayer;
+  const fp = new FieldPainter(p, x0, y0, cell, cols, vis);
   fp.background();
   const ph = pl.phase;
   const pc = pl.piece;
   const forced = o.preview || null;
-  const preview = forced ?? (o.popGlow && ph === PH_FALL && pc ? popPreview(pl.board, pc) : null);
+  const preview =
+    forced ??
+    (o.popGlow && ph === PH_FALL && pc
+      ? isCustom
+        ? popPreviewDims(pl.board, cols, vis, pc)
+        : popPreview(pl.board, pc)
+      : null);
   const pglow = preview ? popPreviewGlow(o.glowFrame ?? frame) : 0;
   const span = Math.max(1, pl.phase_end - pl.phase_start);
   const prog = Math.min(1, Math.max(0, (frame - pl.phase_start) / span));
   if (forced) fp.cells(pl.board, { preview, previewGlow: pglow });
   else if (ph === PH_POP) fp.cells(pl.board, { mark: pl.mark, popProg: prog });
-  else if (ph === PH_GARBAGE) fp.cells(pl.board, { offset: garbageOffsets(pl, frame) });
-  else if (ph === PH_DROP) fp.cells(pl.board, { offset: dropOffsets(pl, frame) });
-  else if (ph === PH_SETTLE) fp.cells(pl.board, { offset: settleOffsets(pl, frame) });
+  else if (ph === PH_GARBAGE)
+    fp.cells(pl.board, { offset: isCustom ? customGarbageOffsets(pl, frame) : garbageOffsets(pl, frame) });
+  else if (ph === PH_DROP)
+    fp.cells(pl.board, { offset: isCustom ? customDropOffsets(pl, frame) : dropOffsets(pl, frame) });
+  else if (ph === PH_SETTLE)
+    fp.cells(pl.board, { offset: isCustom ? customSettleOffsets(pl, frame) : settleOffsets(pl, frame) });
   else fp.cells(pl.board, { preview, previewGlow: pglow });
   if (o.plan && ph === PH_FALL) {
     const n = o.plan.length;
@@ -73,36 +90,37 @@ export function drawField(p: Ctx, g: BoardGeo, pl: Player, frame: number, o: Fie
   }
   if (ph === PH_FALL && pc) {
     if (o.ghost) {
-      const hs = new Int32Array(W);
-      core.getHeights(pl.board, hs);
+      const hs = new Int32Array(cols);
+      if (isCustom) getHeightsDims(pl.board, cols, h, hs);
+      else core.getHeights(pl.board, hs);
       const px2 = pc.x + DX[pc.rot];
       const land: [number, number, number][] = pc.rot === 0 ? [[pc.x, hs[pc.x], pc.ca], [pc.x, hs[pc.x] + 1, pc.cc]]
         : pc.rot === 2 ? [[pc.x, hs[pc.x] + 1, pc.ca], [pc.x, hs[pc.x], pc.cc]] : [[pc.x, hs[pc.x], pc.ca], [px2, hs[px2], pc.cc]];
       for (const [lx, ly, lcol] of land) {
-        if (lx >= 0 && lx < W && ly < pc.y - 0.6) {
-          const lg = preview && ly >= 0 && ly < VIS && preview[lx * H + ly] ? pglow : 0;
+        if (lx >= 0 && lx < cols && ly < pc.y - 0.6) {
+          const lg = preview && ly >= 0 && ly < vis && preview[lx * h + ly] ? pglow : 0;
           fp.landingHint(lx, ly, lcol, 0.42, lg);
         }
       }
     }
-    for (const [cx, cy, colour] of pc.cells()) if (cy <= H) fp.blob(cx, cy, colour);
+    for (const [cx, cy, colour] of pc.cells()) if (cy <= h) fp.blob(cx, cy, colour);
     fp.outline(pc.x, pc.y, rgba("#ffffff", 0.72), Math.max(1.6, cell * 0.055));
   }
   if (o.pending && pl.pending + pl.incoming > 0)
-    drawGarbageIndicator(p, { x: x0, y: y0 + cell * 0.06, w: W * cell, h: cell * 0.82 }, pl.pending, pl.incoming, cell);
+    drawGarbageIndicator(p, { x: x0, y: y0 + cell * 0.06, w: cols * cell, h: cell * 0.82 }, pl.pending, pl.incoming, cell);
   if (o.popup) drawPuyoPopup(p, fp, o.popup, frame);
   if (o.result) drawResult(p, fp.rect(), cell, o.result);
 }
 
 /** An edited board: every cell including the hidden row, with the first pops glowing. */
 export function drawEditField(p: Ctx, g: BoardGeo, board: Board, preview: Int8Array | null, frame: number) {
-  const fp = new FieldPainter(p, g.x0, g.y0, g.c);
+  const fp = new FieldPainter(p, g.x0, g.y0, g.c, g.cols, g.vis);
   fp.background();
   // faint grid marks for the hidden row so it can be painted
   p.strokeStyle = rgba(theme.GRID, 0.6);
   p.lineWidth = 1;
   p.setLineDash([3, 4]);
-  p.strokeRect(g.x0 + 0.5, g.y0 + 0.5, W * g.c - 1, g.c - 1);
+  p.strokeRect(g.x0 + 0.5, g.y0 + 0.5, g.cols * g.c - 1, g.c - 1);
   p.setLineDash([]);
   fp.cells(board, { preview, previewGlow: preview ? popPreviewGlow(frame) : 0 });
 }

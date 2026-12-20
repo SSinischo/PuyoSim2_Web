@@ -1,17 +1,27 @@
-/** The mobile sim's game model, without any drawing: one solo match driven by the shared rules engine
- * (puyo/engine.ts), three modes (Live: real time; Paused: the pair waits for you; Edit: set any cell and simulate),
+/** Puyo Lab's game model, without any drawing: one solo match driven by the shared rules engine
+ * (puyo/engine.ts for classic 6x12, or customPuyo.ts for custom board sizes such as Tiny Puyo 10x18),
+ * three modes (Live, Paused, Edit), challenge modes with modifier-scoped high scores,
  * chain speed and link-by-link stepping, undo/redo, the chain report and autosave. */
 import { Match, Player, PH_FALL, PH_SPAWN, PH_DROP } from "../puyo/engine";
 import { Inputs } from "../puyo/phases";
 import * as core from "../puyo/core";
-import { W, H, defaultRules, defaultTiming, makeSequence, dropFrames, moveIndex, MOVE_X, MOVE_ROT, Rules, Timing, Board } from "../puyo/rules";
+import { W, H, VIS, defaultRules, defaultTiming, makeSequence, dropFrames, moveIndex, MOVE_X, MOVE_ROT, Rules, Timing, Board } from "../puyo/rules";
 import { deepClone } from "../util/clone";
 import { randomSeed } from "../util/rng";
-import { analyzeChain, ChainResult, willPop, Position, boardFrom } from "./chain";
+import { ChainResult, Position } from "./chain";
+import {
+  CustomPuyoMatch, CustomPuyoPlayer, analyzeChainDims, firstPopsDims, willPopDims, boardToStringDims, boardFromStringDims,
+  gravityDims, getHeightsDims, dropGarbageDims, newBoardDims, clampBoardSize,
+} from "./customPuyo";
+import { puyoChallengeMeta, puyoChallengeName, puyoModifierScope } from "./challenges";
+import { RecordResult, recordScore, formatMetric } from "./highscores";
 import type { SimSettings, Mode } from "./settings";
 
 export const SEQ_PAIRS = 1024;
 const INSTANT_CAP = 20000;
+
+export type AnyPuyoMatch = Match | CustomPuyoMatch;
+export type AnyPuyoPlayer = Player | CustomPuyoPlayer;
 
 /** Touch/keyboard state -> per-frame inputs, with delayed auto-repeat for held left/right. */
 export class TouchInput {
@@ -58,8 +68,27 @@ export interface Report extends ChainResult {
 export type EditState = "editing" | "running" | "done";
 export type Popup = { text: string; frame: number; chain?: number; col: number | null; row: number | null; color: number | null };
 
+export interface PuyoChallengeState {
+  active: boolean;
+  finished: boolean;
+  won: boolean;
+  reason: string;
+  elapsedMs: number;
+  remainingMs: number;
+  blobsPopped: number;
+  garbageCleared: number;
+  garbageSpawned: number;
+  bestChain: number;
+  bestChainScore: number;
+  ladderTarget: number;
+  ladderCleared: number;
+  ladderMovesLeft: number;
+  nextTrickleMs: number;
+  record: RecordResult | null;
+}
+
 interface Snap {
-  m: Match;
+  m: AnyPuyoMatch;
   report: Report | null;
 }
 interface EditSnap {
@@ -70,6 +99,8 @@ interface EditSnap {
 /** Saved between visits. */
 export interface SavedGame {
   v: 1;
+  cols?: number;
+  rows?: number;
   seed: number;
   colors: number;
   seq: number[];
@@ -86,12 +117,12 @@ export interface SavedGame {
   edit: string | null;
 }
 
-function popOrigin(board: Board, mark: Int8Array): [number | null, number | null, number | null] {
+function popOriginDims(board: Board, mark: Int8Array, cols: number, h: number): [number | null, number | null, number | null] {
   const counts = new Map<number, [number, number, number]>();
-  for (let x = 0; x < W; x++) {
-    for (let y = 0; y < H; y++) {
-      const c = board[x * H + y];
-      if (mark[x * H + y] === 1 && c >= 1 && c <= 5) {
+  for (let x = 0; x < cols; x++) {
+    for (let y = 0; y < h; y++) {
+      const c = board[x * h + y];
+      if (mark[x * h + y] === 1 && c >= 1 && c <= 5) {
         const e = counts.get(c) || [0, 0, 0];
         counts.set(c, [e[0] + 1, e[1] + x, e[2] + y]);
       }
@@ -104,8 +135,16 @@ function popOrigin(board: Board, mark: Int8Array): [number | null, number | null
   return [sx / n, sy / n, best];
 }
 
+function emptyChallengeState(): PuyoChallengeState {
+  return {
+    active: false, finished: false, won: false, reason: "", elapsedMs: 0, remainingMs: 0,
+    blobsPopped: 0, garbageCleared: 0, garbageSpawned: 0, bestChain: 0, bestChainScore: 0,
+    ladderTarget: 1, ladderCleared: 0, ladderMovesLeft: 0, nextTrickleMs: 0, record: null,
+  };
+}
+
 export class SimGame {
-  m!: Match;
+  m!: AnyPuyoMatch;
   input: TouchInput;
   undoStack: Snap[] = [];
   redoStack: Snap[] = [];
@@ -121,26 +160,46 @@ export class SimGame {
   editState: EditState = "editing";
   editUndo: EditSnap[] = [];
   editRedo: EditSnap[] = [];
-  em: Match | null = null; // scratch match that runs the simulated chain
+  em: AnyPuyoMatch | null = null; // scratch match that runs the simulated chain
   editReport: Report | null = null;
   editPopup: Popup | null = null;
   editStep = false;
   preRun: Board | null = null;
   brush = 1; // 1..5 colours, 6 garbage, 0 eraser
   private stroke: { erase: boolean; changed: boolean } | null = null;
+  /** Live state for the active challenge mode. */
+  ch: PuyoChallengeState = emptyChallengeState();
   /** Called when a turn starts (autosave). */
   onTurn: (() => void) | null = null;
+  /** Called once when a challenge finishes (win, time up, or top out). */
+  onChallengeEnd: ((st: PuyoChallengeState) => void) | null = null;
 
   constructor(public s: SimSettings) {
     this.input = new TouchInput(s.das_delay, s.das_repeat);
     this.newGame();
   }
 
-  get p(): Player {
-    return this.m.players[0] as Player;
+  get cols(): number {
+    return this.m instanceof CustomPuyoMatch ? this.m.cols : W;
   }
-  get ep(): Player | null {
-    return this.em ? (this.em.players[0] as Player) : null;
+  get vis(): number {
+    return this.m instanceof CustomPuyoMatch ? this.m.vis : VIS;
+  }
+  get bh(): number {
+    return this.vis + 1;
+  }
+  get isClassicBoard(): boolean {
+    return this.cols === W && this.vis === VIS;
+  }
+  get isChallenge(): boolean {
+    return this.s.challenge.id !== "free";
+  }
+
+  get p(): AnyPuyoPlayer {
+    return this.m.players[0] as AnyPuyoPlayer;
+  }
+  get ep(): AnyPuyoPlayer | null {
+    return this.em ? (this.em.players[0] as AnyPuyoPlayer) : null;
   }
 
   rules(): Rules {
@@ -161,31 +220,94 @@ export class SimGame {
     this.m.timing.fall_interval = this.s.fall_interval;
     this.input.delay = this.s.das_delay;
     this.input.repeat = this.s.das_repeat;
-    this.p.gravity = this.s.mode === "live";
+    this.p.gravity = this.s.mode === "live" || this.isChallenge;
+  }
+
+  private createMatch(cols: number, vis: number, seed: number): AnyPuyoMatch {
+    if (cols === W && vis === VIS) {
+      const m = new Match({ rules: this.rules(), timing: this.timing(), seed, kinds: ["puyo"] });
+      m.seq = makeSequence(seed, this.s.colors, SEQ_PAIRS, this.s.first3);
+      return m;
+    }
+    return new CustomPuyoMatch({ cols, vis, rules: this.rules(), timing: this.timing(), seed, seqLen: SEQ_PAIRS });
   }
 
   newGame(seed?: number) {
-    const sd = seed ?? this.s.seed ?? randomSeed();
-    this.m = new Match({ rules: this.rules(), timing: this.timing(), seed: sd, kinds: ["puyo"] });
-    this.m.seq = makeSequence(sd, this.s.colors, SEQ_PAIRS, this.s.first3);
+    const [cols, vis] = clampBoardSize(this.s.cols, this.s.rows);
+    this.s.cols = cols;
+    this.s.rows = vis;
+    if (this.isChallenge) this.s.mode = "live";
+    const sd = seed ?? (this.isChallenge ? randomSeed() : (this.s.seed ?? randomSeed()));
+    this.m = this.createMatch(cols, vis, sd);
+    this.editBoard = newBoardDims(cols, vis + 1);
     this.undoStack = [];
     this.redoStack = [];
     this.report = null;
     this.popup = null;
     this.halted = false;
     this.input.reset();
+    this.initChallenge();
     this.syncRules();
     this.p.spawn();
     this.events(this.m, false);
-    if (this.s.mode === "edit") this.enterEdit();
+    if (this.s.mode === "edit" && !this.isChallenge) this.enterEdit();
   }
 
   restart() {
-    this.newGame(this.m.seed);
+    this.newGame(this.isChallenge ? undefined : this.m.seed);
+  }
+
+  private initChallenge() {
+    const c = this.s.challenge;
+    this.ch = emptyChallengeState();
+    if (c.id === "free") return;
+    this.ch.active = true;
+    if (c.id === "score_rush" || c.id === "chain_crucible" || c.id === "fever_frenzy") {
+      this.ch.remainingMs = c.time_limit * 1000;
+    } else if (c.id === "chain_ladder") {
+      this.ch.ladderTarget = 1;
+      this.ch.ladderCleared = 0;
+      if (c.ladder_style === "timed") this.ch.remainingMs = c.ladder_budget * 1000;
+      else this.ch.ladderMovesLeft = c.ladder_budget;
+    }
+    if (c.id === "fever_frenzy") {
+      this.ch.nextTrickleMs = this.feverIntervalMs();
+    }
+    if (c.id === "garbage_gauntlet") {
+      const cols = this.cols, h = this.bh;
+      const initRows = Math.max(2, Math.min(4, Math.floor(this.vis / 4)));
+      const initBlobs = c.target_garbage > 0 ? Math.min(c.target_garbage, initRows * cols) : initRows * cols;
+      this.seedBoardGarbage(initBlobs);
+      this.ch.garbageSpawned = initBlobs;
+      this.ch.nextTrickleMs = 4500;
+    }
+  }
+
+  private feverIntervalMs(): number {
+    const i = this.s.challenge.intensity;
+    return i === "gentle" ? 8000 : i === "intense" ? 3200 : 5200;
+  }
+
+  private seedBoardGarbage(count: number) {
+    if (count <= 0) return;
+    const p = this.p;
+    const cols = this.cols, h = this.bh;
+    const hs = new Int32Array(cols);
+    getHeightsDims(p.board, cols, h, hs);
+    const perm = Int8Array.from(this.m.rng.permutation(cols));
+    dropGarbageDims(p.board, hs, cols, h, count, perm, new Int8Array(cols * h));
+  }
+
+  private countBoardGarbage(): number {
+    const b = this.p.board;
+    let n = 0;
+    for (let i = 0; i < b.length; i++) if (b[i] === 6) n++;
+    return n;
   }
 
   // ------------------------------------------------------------------ modes
   setMode(mode: Mode) {
+    if (this.isChallenge && mode !== "live") return;
     const was = this.s.mode;
     if (was === mode) return;
     if (was === "edit") this.applyEdit();
@@ -208,6 +330,7 @@ export class SimGame {
   }
 
   enterEdit() {
+    if (this.isChallenge) return;
     this.finishMain();
     this.editBoard = this.p.board.slice();
     this.editState = "editing";
@@ -231,7 +354,7 @@ export class SimGame {
     const m = this.m, p = this.p;
     p.board.set(board);
     p.mark.fill(0);
-    const mx = core.gravity(p.board, p.fall);
+    const mx = gravityDims(p.board, this.cols, this.bh, p.fall);
     p.piece = null;
     p.planned = null;
     p.chain = 0;
@@ -251,6 +374,9 @@ export class SimGame {
   // ------------------------------------------------------------------ frame loop
   /** Advance by real time (ms). */
   update(dtMs: number) {
+    if (this.ch.active && !this.ch.finished && !this.m.over) {
+      this.tickChallengeClock(dtMs);
+    }
     this.acc = Math.min(this.acc + dtMs * 0.06, 8);
     while (this.acc >= 1) {
       this.acc -= 1;
@@ -258,17 +384,146 @@ export class SimGame {
     }
   }
 
+  private tickChallengeClock(dtMs: number) {
+    const ch = this.ch;
+    const c = this.s.challenge;
+    ch.elapsedMs += dtMs;
+    if (c.id === "score_rush" || c.id === "chain_crucible" || c.id === "fever_frenzy" || (c.id === "chain_ladder" && c.ladder_style === "timed")) {
+      ch.remainingMs = Math.max(0, ch.remainingMs - dtMs);
+      if (ch.remainingMs <= 0) {
+        this.finishChallenge(c.id !== "chain_ladder", "Time's up!");
+        return;
+      }
+    }
+    if (c.id === "fever_frenzy" && ch.elapsedMs >= ch.nextTrickleMs) {
+      const amount = c.intensity === "intense" ? Math.round(this.cols * 1.5) : this.cols;
+      this.p.pending += amount;
+      ch.nextTrickleMs += this.feverIntervalMs();
+    }
+    if (c.id === "garbage_gauntlet" && ch.elapsedMs >= ch.nextTrickleMs) {
+      const onBoard = this.countBoardGarbage() + this.p.pending;
+      const wantOnBoard = Math.max(this.cols * 2, Math.floor((this.cols * this.vis) / 4));
+      if (onBoard < wantOnBoard) {
+        const remaining = c.target_garbage > 0 ? c.target_garbage - ch.garbageSpawned : this.cols * 2;
+        const drop = Math.min(remaining, this.cols);
+        if (drop > 0) {
+          this.p.pending += drop;
+          ch.garbageSpawned += drop;
+        }
+      }
+      ch.nextTrickleMs += 3800;
+    }
+  }
+
+  private finishChallenge(won: boolean, reason: string) {
+    const ch = this.ch;
+    if (!ch.active || ch.finished) return;
+    ch.finished = true;
+    ch.won = won;
+    ch.reason = reason;
+    this.m.over = true;
+    this.m.winner = won ? 0 : -1;
+
+    const c = this.s.challenge;
+    const meta = puyoChallengeMeta(c.id, c);
+    const p = this.p;
+    let value = 0;
+    let secondary: number | undefined;
+    let secondaryLabel: string | undefined;
+    let eligible = true;
+
+    if (c.id === "score_rush" || c.id === "fever_frenzy") {
+      value = p.score;
+      secondary = p.max_chain;
+      secondaryLabel = "max chain";
+      eligible = value > 0;
+    } else if (c.id === "chain_crucible") {
+      value = ch.bestChain;
+      secondary = ch.bestChainScore;
+      secondaryLabel = "chain pts";
+      eligible = value > 0;
+    } else if (c.id === "pop_blitz") {
+      value = Math.round(ch.elapsedMs);
+      secondary = p.moves;
+      secondaryLabel = "pairs";
+      eligible = won;
+    } else if (c.id === "chain_ladder") {
+      value = ch.ladderCleared;
+      secondary = p.score;
+      secondaryLabel = "score";
+      eligible = value > 0;
+    } else if (c.id === "garbage_gauntlet") {
+      if (c.target_garbage > 0) {
+        value = Math.round(ch.elapsedMs);
+        secondary = p.moves;
+        secondaryLabel = "pairs";
+        eligible = won;
+      } else {
+        value = ch.garbageCleared;
+        secondary = p.score;
+        secondaryLabel = "score";
+        eligible = value > 0;
+      }
+    }
+
+    if (eligible) {
+      const scope = puyoModifierScope(c, {
+        cols: this.cols, rows: this.vis, colors: this.s.colors, first3: this.s.first3,
+        target_points: this.s.target_points, fever: this.s.fever, fall_interval: this.s.fall_interval,
+      });
+      const summaryParts = [
+        `${p.moves} pairs`,
+        p.max_chain ? `max ${p.max_chain}-ch` : "",
+        `${p.score.toLocaleString("en-US")} pts`,
+      ].filter(Boolean);
+      ch.record = recordScore({
+        game: "puyo",
+        modeId: c.id,
+        modeName: puyoChallengeName(c),
+        mods: scope.mods,
+        modLabel: scope.label,
+        metric: meta.metric,
+        lowerIsBetter: meta.lowerIsBetter,
+        entry: {
+          value,
+          secondary,
+          secondaryLabel,
+          elapsedMs: Math.round(ch.elapsedMs),
+          pieces: p.moves,
+          date: Date.now(),
+          summary: summaryParts.join(" · "),
+        },
+      });
+    }
+    this.onChallengeEnd?.(ch);
+  }
+
+  /** Summary metric string for the active challenge HUD. */
+  challengeMetricText(): string {
+    const ch = this.ch;
+    const c = this.s.challenge;
+    if (!ch.active) return "";
+    if (c.id === "score_rush" || c.id === "fever_frenzy") return formatMetric(this.p.score, "score");
+    if (c.id === "chain_crucible") return ch.bestChain ? `${ch.bestChain}-chain` : "0-chain";
+    if (c.id === "pop_blitz") return `${ch.blobsPopped} / ${c.target_blobs} blobs`;
+    if (c.id === "chain_ladder") return `Target: ${ch.ladderTarget}-chain (best ${ch.ladderCleared})`;
+    if (c.id === "garbage_gauntlet") {
+      return c.target_garbage > 0 ? `${ch.garbageCleared} / ${c.target_garbage} cleared` : `${ch.garbageCleared} cleared`;
+    }
+    return "";
+  }
+
   private frame() {
-    const edit = this.s.mode === "edit";
+    const edit = this.s.mode === "edit" && !this.isChallenge;
     if (edit && (this.editState !== "running" || !this.em)) return;
     const m = edit ? this.em! : this.m;
     const tick = edit ? () => this.tickEdit() : () => this.tickMain();
-    const pl = () => m.players[0] as Player;
+    const pl = () => m.players[0] as AnyPuyoPlayer;
     if (pl().phase === PH_FALL) {
       tick();
       return;
     }
-    const sp = this.s.chain_speed;
+    const sp = this.isChallenge ? 1 : this.s.chain_speed;
     if (sp <= 0) {
       let chained = false;
       for (let i = 0; i < INSTANT_CAP; i++) {
@@ -296,9 +551,9 @@ export class SimGame {
   }
 
   /** Stop before the next link starts when stepping through chains. */
-  private shouldHalt(m: Match, p: Player, enabled: boolean): boolean {
-    if (!enabled || p.phase !== PH_DROP || m.frame + 1 < p.phase_end || this.resumeFrame === m.frame) return false;
-    if (!willPop(p.board)) return false;
+  private shouldHalt(m: AnyPuyoMatch, p: AnyPuyoPlayer, enabled: boolean): boolean {
+    if (!enabled || this.isChallenge || p.phase !== PH_DROP || m.frame + 1 < p.phase_end || this.resumeFrame === m.frame) return false;
+    if (!willPopDims(p.board, this.cols, this.vis)) return false;
     this.halted = true;
     return true;
   }
@@ -309,13 +564,14 @@ export class SimGame {
     if (p.phase === PH_FALL) this.turnStart = { leftover: p.leftover, ac: p.all_clear, pending: p.pending };
     if (this.shouldHalt(m, p, this.s.step_chains)) return false;
     this.input.apply(p.inp);
-    const live = this.s.mode === "live";
+    const live = this.s.mode === "live" || this.isChallenge;
     if (!live && p.phase === PH_FALL && p.piece) {
       if (p.inp.hard || p.inp.down) {
         p.inp.down = false;
         p.inp.hard = true;
       } else {
-        m.idleInputs(0);
+        if (m instanceof CustomPuyoMatch) m.idleInputs();
+        else m.idleInputs(0);
         m.frame++; // keeps popups fading; nothing else runs on the clock while the pair waits
         return false;
       }
@@ -323,6 +579,9 @@ export class SimGame {
     p.gravity = live;
     m.tick();
     this.events(m, false);
+    if (m.over && this.ch.active && !this.ch.finished) {
+      this.finishChallenge(false, "Topped out");
+    }
     return true;
   }
 
@@ -348,23 +607,41 @@ export class SimGame {
     this.resumeFrame = (this.s.mode === "edit" && this.em ? this.em : this.m).frame;
   }
 
-  private events(m: Match, edit: boolean) {
+  private events(m: AnyPuyoMatch, edit: boolean) {
     if (!m.events.length) return;
     const evs = m.events;
     m.events = [];
-    const p = m.players[0] as Player;
+    const p = m.players[0] as AnyPuyoPlayer;
+    const cols = this.cols, vis = this.vis, bh = this.bh;
     for (const [frame, , kind, data] of evs) {
       if (kind === "chain") {
-        const n = (data as [number, number])[0];
+        const n = (data as number[])[0];
         if (n === 1) {
           const ts = edit ? { leftover: 0, ac: false, pending: 0 } : this.turnStart;
-          const r = analyzeChain(p.board, m.rules.target_points, ts.leftover, ts.ac ? m.rules.all_clear_bonus : 0);
+          const r = analyzeChainDims(p.board, cols, vis, m.rules.target_points, ts.leftover, ts.ac ? m.rules.all_clear_bonus : 0);
           const rep: Report = { ...r, done: false, pendingBefore: ts.pending, offset: Math.min(ts.pending, r.garbage) };
           if (edit) this.editReport = rep;
           else this.report = rep;
         }
+        if (!edit && this.ch.active && !this.ch.finished) {
+          const rep = this.report;
+          const link = rep?.links[n - 1];
+          if (link) {
+            this.ch.blobsPopped += link.popped;
+            this.ch.garbageCleared += link.garbageCleared;
+            if (this.s.challenge.id === "pop_blitz" && this.ch.blobsPopped >= this.s.challenge.target_blobs) {
+              this.finishChallenge(true, `${this.s.challenge.target_blobs} blobs popped!`);
+            } else if (
+              this.s.challenge.id === "garbage_gauntlet" &&
+              this.s.challenge.target_garbage > 0 &&
+              this.ch.garbageCleared >= this.s.challenge.target_garbage
+            ) {
+              this.finishChallenge(true, `All ${this.s.challenge.target_garbage} garbage cleared!`);
+            }
+          }
+        }
         if (this.s.popups) {
-          const [col, row, color] = popOrigin(p.board, p.mark);
+          const [col, row, color] = popOriginDims(p.board, p.mark, cols, bh);
           const pop: Popup = { text: n > 1 ? `${n}-chain!` : "1-chain", frame, chain: n, col, row, color };
           if (edit) this.editPopup = pop;
           else this.popup = pop;
@@ -372,12 +649,38 @@ export class SimGame {
       } else if (kind === "chain_end") {
         const rep = edit ? this.editReport : this.report;
         if (rep) rep.done = true;
+        if (!edit && this.ch.active && !this.ch.finished) {
+          const [chainLen, chainScore] = data as [number, number];
+          if (chainLen > this.ch.bestChain || (chainLen === this.ch.bestChain && chainScore > this.ch.bestChainScore)) {
+            this.ch.bestChain = chainLen;
+            this.ch.bestChainScore = chainScore;
+          }
+          if (this.s.challenge.id === "chain_ladder" && chainLen >= this.ch.ladderTarget) {
+            this.ch.ladderCleared = this.ch.ladderTarget;
+            this.ch.ladderTarget++;
+            if (this.s.challenge.ladder_style === "timed") {
+              this.ch.remainingMs += (15 + 3 * this.ch.ladderCleared) * 1000;
+            } else {
+              this.ch.ladderMovesLeft = this.s.challenge.ladder_budget + 1; // +1 because spawn decrements
+            }
+            if (this.s.popups) {
+              this.popup = { text: `RUNG ${this.ch.ladderCleared}!`, frame, col: null, row: null, color: null };
+            }
+          }
+        }
       } else if (kind === "all_clear") {
         const pop: Popup = { text: "ALL CLEAR", frame, col: null, row: null, color: null };
         if (edit) this.editPopup = pop;
         else this.popup = pop;
       } else if (kind === "spawn" && !edit) {
-        this.pushSnapshot();
+        if (this.ch.active && !this.ch.finished && this.s.challenge.id === "chain_ladder" && this.s.challenge.ladder_style === "pieces" && p.moves > 0) {
+          this.ch.ladderMovesLeft--;
+          if (this.ch.ladderMovesLeft <= 0) {
+            this.finishChallenge(false, "Out of pairs for this rung!");
+            continue;
+          }
+        }
+        if (!this.isChallenge) this.pushSnapshot();
         this.onTurn?.();
       }
     }
@@ -394,11 +697,12 @@ export class SimGame {
   /** Move the falling pair to a column (as far as it can go). Returns true if it is now there. */
   moveTo(col: number): boolean {
     const p = this.p, pc = p.piece;
+    const cols = this.cols;
     if (this.s.mode === "edit" || !pc || p.phase !== PH_FALL) return false;
     let tx = col;
-    if (pc.rot === 1 && tx > W - 2) tx = W - 2;
+    if (pc.rot === 1 && tx > cols - 2) tx = cols - 2;
     if (pc.rot === 3 && tx < 1) tx = 1;
-    for (let i = 0; i < W && pc.x !== tx; i++) {
+    for (let i = 0; i < cols && pc.x !== tx; i++) {
       const before = pc.x;
       p.shift(tx > pc.x ? 1 : -1);
       if (pc.x === before) break;
@@ -413,14 +717,14 @@ export class SimGame {
     return x2 === pc.x ? [pc.x] : [pc.x, x2];
   }
 
-  /** Place the pair at a move index (0..21) at once: the bot's move. Returns false if it cannot be played now. */
+  /** Place the pair at a move index (0..21) at once: the bot's move (Classic 6x12 free play only). */
   playMove(move: number): boolean {
-    const m = this.m, p = this.p, pc = p.piece;
+    if (this.isChallenge || !this.isClassicBoard) return false;
+    const m = this.m as Match, p = this.p as Player, pc = p.piece;
     if (this.s.mode === "edit" || m.over || this.halted || p.phase !== PH_FALL || !pc || move < 0 || move >= 22) return false;
     const mask = m.legalMask(0);
     let x = MOVE_X[move], rot = MOVE_ROT[move];
     if (!mask[move]) {
-      // a same-colour pair: the mirrored placement is the same move
       const alt = pc.ca === pc.cc ? (rot === 2 ? moveIndex(x, 0) : rot === 3 ? moveIndex(x - 1, 1) : -1) : -1;
       if (alt < 0 || !mask[alt]) return false;
       x = MOVE_X[alt];
@@ -435,6 +739,7 @@ export class SimGame {
   }
 
   addGarbage(n: number) {
+    if (this.isChallenge) return;
     if (n <= 0) this.p.pending = 0;
     else this.p.pending += n;
   }
@@ -457,6 +762,7 @@ export class SimGame {
   }
 
   canUndo(): boolean {
+    if (this.isChallenge) return false;
     if (this.s.mode === "edit") return this.editState !== "editing" || this.editUndo.length > 0;
     const top = this.undoStack[this.undoStack.length - 1];
     if (!top) return false;
@@ -464,15 +770,17 @@ export class SimGame {
   }
 
   canRedo(): boolean {
+    if (this.isChallenge) return false;
     return this.s.mode === "edit" ? this.editRedo.length > 0 : this.redoStack.length > 0;
   }
 
   private atTurnStart(top: Snap): boolean {
     const p = this.p;
-    return p.phase === PH_FALL && !this.m.over && (top.m.players[0] as Player).moves === p.moves;
+    return p.phase === PH_FALL && !this.m.over && (top.m.players[0] as AnyPuyoPlayer).moves === p.moves;
   }
 
   undo() {
+    if (this.isChallenge) return;
     if (this.s.mode === "edit") return this.editUndoStep();
     const top = this.undoStack[this.undoStack.length - 1];
     if (!top) return;
@@ -484,6 +792,7 @@ export class SimGame {
   }
 
   redo() {
+    if (this.isChallenge) return;
     if (this.s.mode === "edit") return this.editRedoStep();
     const s = this.redoStack.pop();
     if (!s) return;
@@ -534,15 +843,15 @@ export class SimGame {
   beginStroke(col: number, row: number) {
     this.ensureEditing();
     this.editSnapshot();
-    const i = col * H + row;
+    const i = col * this.bh + row;
     this.stroke = { erase: this.brush !== 0 && this.editBoard[i] === this.brush, changed: false };
     this.strokeAt(col, row);
   }
 
   strokeAt(col: number, row: number) {
     const st = this.stroke;
-    if (!st || col < 0 || col >= W || row < 0 || row >= H) return;
-    const i = col * H + row;
+    if (!st || col < 0 || col >= this.cols || row < 0 || row >= this.bh) return;
+    const i = col * this.bh + row;
     const v = st.erase ? 0 : this.brush;
     if (this.editBoard[i] !== v) {
       this.editBoard[i] = v;
@@ -585,7 +894,7 @@ export class SimGame {
   applyGravity() {
     this.ensureEditing();
     const b = this.editBoard.slice();
-    if (core.gravity(b, new Int8Array(W * H)) === 0) return;
+    if (gravityDims(b, this.cols, this.bh, new Int8Array(this.cols * this.bh)) === 0) return;
     this.editSnapshot();
     this.editBoard.set(b);
   }
@@ -598,10 +907,10 @@ export class SimGame {
       return;
     }
     const src = this.editState === "done" && this.preRun ? this.preRun : this.editBoard;
-    const em = new Match({ rules: this.rules(), timing: this.timing(), seed: 1, kinds: ["puyo"] });
-    const ep = em.players[0] as Player;
+    const em = this.createMatch(this.cols, this.vis, 1);
+    const ep = em.players[0] as AnyPuyoPlayer;
     ep.board.set(src);
-    const mx = core.gravity(ep.board, ep.fall);
+    const mx = gravityDims(ep.board, this.cols, this.bh, ep.fall);
     ep.setPhase(PH_DROP, mx > 0 ? dropFrames(em.timing, mx) : 0);
     this.preRun = src.slice();
     this.em = em;
@@ -639,11 +948,20 @@ export class SimGame {
   position(pairs = 16): Position {
     const board = this.s.mode === "edit" ? this.editShown() : this.p.board;
     const start = this.p.pair_idx;
-    return { board: core.boardToString(board), queue: Array.from({ length: pairs }, (_, k) => this.m.pair(start + k)) };
+    return {
+      board: boardToStringDims(board),
+      queue: Array.from({ length: pairs }, (_, k) => this.m.pair(start + k)),
+      cols: this.cols,
+      rows: this.vis,
+    };
   }
 
   /** Open a saved or shared position in Edit mode. */
   loadPosition(pos: Position) {
+    if (pos.cols && pos.rows) {
+      [this.s.cols, this.s.rows] = clampBoardSize(pos.cols, pos.rows);
+    }
+    this.s.challenge.id = "free";
     this.newGame();
     const seq = this.m.seq;
     pos.queue.forEach(([a, c], k) => {
@@ -652,7 +970,7 @@ export class SimGame {
         seq[2 * k + 1] = c;
       }
     });
-    this.p.board.set(boardFrom(pos.board));
+    this.p.board.set(boardFromStringDims(pos.board, this.cols, this.bh));
     this.p.spawn();
     this.events(this.m, false);
     this.undoStack = [];
@@ -664,21 +982,25 @@ export class SimGame {
   serialize(): SavedGame {
     const p = this.p;
     return {
-      v: 1, seed: this.m.seed, colors: this.m.rules.colors, seq: Array.from(this.m.seq), board: core.boardToString(p.board),
+      v: 1, cols: this.cols, rows: this.vis, seed: this.m.seed, colors: this.m.rules.colors,
+      seq: Array.from(this.m.seq), board: boardToStringDims(p.board),
       pair_idx: p.pair_idx, score: p.score, moves: p.moves, max_chain: p.max_chain, sent: p.sent, all_clears: p.all_clears,
       all_clear: p.all_clear, leftover: p.leftover, pending: p.pending,
-      edit: this.s.mode === "edit" ? core.boardToString(this.editShown()) : null,
+      edit: this.s.mode === "edit" ? boardToStringDims(this.editShown()) : null,
     };
   }
 
   /** Restore a saved game. Returns false (and keeps the new game) when it does not fit the current options. */
   restoreSaved(d: SavedGame | null): boolean {
+    if (this.isChallenge) return false;
     if (!d || d.v !== 1 || d.colors !== this.s.colors || !Array.isArray(d.seq) || d.seq.length !== SEQ_PAIRS * 2) return false;
-    if (typeof d.board !== "string" || d.board.length !== W * H) return false;
+    const cols = d.cols ?? W, vis = d.rows ?? VIS, bh = vis + 1;
+    if (cols !== this.s.cols || vis !== this.s.rows) return false;
+    if (typeof d.board !== "string" || d.board.length !== cols * bh) return false;
     this.newGame(d.seed);
     const p = this.p;
     this.m.seq = Int8Array.from(d.seq);
-    p.board.set(boardFrom(d.board));
+    p.board.set(boardFromStringDims(d.board, cols, bh));
     Object.assign(p, {
       pair_idx: d.pair_idx | 0, score: d.score | 0, moves: d.moves | 0, max_chain: d.max_chain | 0, sent: d.sent | 0,
       all_clears: d.all_clears | 0, all_clear: !!d.all_clear, leftover: d.leftover | 0, pending: d.pending | 0,
@@ -691,8 +1013,10 @@ export class SimGame {
     this.pushSnapshot();
     if (this.s.mode === "edit") {
       this.enterEdit();
-      if (typeof d.edit === "string" && d.edit.length === W * H) this.editBoard = boardFrom(d.edit);
+      if (typeof d.edit === "string" && d.edit.length === cols * bh) this.editBoard = boardFromStringDims(d.edit, cols, bh);
     }
     return true;
   }
 }
+
+export { firstPopsDims, analyzeChainDims, boardToStringDims };

@@ -18,6 +18,10 @@ const P: Record<string, string> = {
   eraser: `<path d="M8 20h12"/><path d="M14.5 4.5l5 5L10 19H6l-2.5-2.5z"/><path d="M9.5 9.5l5 5"/>`,
   bot: `<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4"/><circle cx="12" cy="3.2" r="1"/><path d="M9 13v1.5M15 13v1.5"/><path d="M2 12.5v3M22 12.5v3"/>`,
   next: `<path d="M6 4.5l10 7.5-10 7.5z" fill="currentColor"/><path d="M19 4.5v15"/>`,
+  hold: `<path d="M7 7h10l-3-3"/><path d="M17 17H7l3 3"/><path d="M7 7v4M17 17v-4"/>`,
+  trophy: `<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3"/>`,
+  restart: `<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>`,
+  book: `<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>`,
 };
 
 export function icon(name: string): string {

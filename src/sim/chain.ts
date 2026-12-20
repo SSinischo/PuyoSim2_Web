@@ -137,24 +137,36 @@ export function willPop(board: Board): boolean {
 
 // ----------------------------------------------------------------------------- positions
 export interface Position {
-  board: string; // core.boardToString: W*H chars '0'..'6', column-major, row 0 at the bottom
+  board: string; // cols*h chars '0'..'6', column-major, row 0 at the bottom
   queue: [number, number][]; // current pair first
+  cols?: number;
+  rows?: number;
 }
 
 export function encodePosition(p: Position): string {
   const board = p.board.replace(/0+$/, "");
-  return `b=${board}&q=${p.queue.map(([a, c]) => `${a}${c}`).join("")}`;
+  const dims = p.cols && p.rows && (p.cols !== W || p.rows !== VIS) ? `&w=${p.cols}&h=${p.rows}` : "";
+  return `b=${board}&q=${p.queue.map(([a, c]) => `${a}${c}`).join("")}${dims}`;
 }
 
 export function decodePosition(s: string): Position | null {
   const params = new URLSearchParams(s.replace(/^[#?]/, ""));
   const b = params.get("b");
-  if (b === null || !/^[0-6]*$/.test(b) || b.length > W * H) return null;
+  const w = params.has("w") ? Math.trunc(Number(params.get("w"))) : W;
+  const r = params.has("h") ? Math.trunc(Number(params.get("h"))) : VIS;
+  if (!Number.isFinite(w) || !Number.isFinite(r) || w < 4 || w > 12 || r < 6 || r > 20) return null;
+  const cells = w * (r + 1);
+  if (b === null || !/^[0-6]*$/.test(b) || b.length > cells) return null;
   const q = params.get("q") || "";
   if (!/^([1-5][1-5])*$/.test(q)) return null;
   const queue: [number, number][] = [];
   for (let i = 0; i + 1 < q.length; i += 2) queue.push([q.charCodeAt(i) - 48, q.charCodeAt(i + 1) - 48]);
-  return { board: b.padEnd(W * H, "0"), queue };
+  const out: Position = { board: b.padEnd(cells, "0"), queue };
+  if (w !== W || r !== VIS) {
+    out.cols = w;
+    out.rows = r;
+  }
+  return out;
 }
 
 export function boardFrom(s: string): Board {
