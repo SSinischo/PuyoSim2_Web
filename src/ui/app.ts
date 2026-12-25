@@ -56,11 +56,11 @@ export class App {
       this.pages.push(h("div", { class: "page" }, els[i]));
     });
     this.ctrlBtn = h("button", { onclick: () => this.showControls(), tip: "See and change every key binding" }, "Controls");
-    const top = h("div", { class: "topbar" }, h("div", { class: "brand" }, "PuyoSim", h("span", {}, "2")), tabbar,
+    const top = h("div", { class: "topbar" }, h("div", { class: "brand" }, "PuyoSim", h("span", {}, "2")), tabbar, h("div", { class: "topbtns" },
       h("button", { onclick: () => this.showSettings(), tip: "Rules, timing, hints and recording" }, "Settings"), this.ctrlBtn,
       h("button", { onclick: () => showHelp("About PuyoSim2", ABOUT) }, "About"),
       h("button", { onclick: () => this.openLab("puyo"), tip: "Single-player Puyo Lab: Live/Paused/Edit, custom board sizes (Tiny Puyo), challenges, high scores and AI hints" }, "Puyo Lab"),
-      h("button", { onclick: () => this.openLab("tetris"), tip: "Single-player Tetris Lab: Live/Paused/Edit, Opening Trainer, challenges, high scores and AI hints" }, "Tetris Lab"));
+      h("button", { onclick: () => this.openLab("tetris"), tip: "Single-player Tetris Lab: Live/Paused/Edit, Opening Trainer, challenges, high scores and AI hints" }, "Tetris Lab")));
     root.append(top, ...this.pages);
     this.showTab(0);
     this.updateControlsButton();
