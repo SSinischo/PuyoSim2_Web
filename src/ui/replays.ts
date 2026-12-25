@@ -6,9 +6,9 @@ import { boardFromString, newBoard } from "../puyo/core";
 import { tboardFromHex, newTBoard } from "../tetris/core";
 import { MOVE_X, MOVE_ROT, moveIndex } from "../puyo/rules";
 import { gzipJson, readReplayFile } from "../replay";
-import { theme, font, textIn, INTENT_COLOR } from "./draw";
-import { drawStaticField, drawNameHeader, planCells } from "./board";
-import { drawStaticTField, piecePreview } from "./tboard";
+import { theme, INTENT_COLOR, type Rect } from "./draw";
+import { drawStaticField, drawNameHeader, drawNextQueue, planCells, NEXT_PAIR_RIGHT } from "./board";
+import { drawStaticTField, drawTetrisHold, drawTetrisNext, HOLD_LEFT, NEXT_RIGHT } from "./tboard";
 import { cdx, cdy, PIECE_NAMES } from "../tetris/rules";
 import { h, section, AutoCanvas, escapeHtml } from "./dom";
 
@@ -20,6 +20,45 @@ interface Entry {
 function gameOf(d: any, i: number): string {
   const k = d.kinds || [];
   return k[i] || (d.players?.[i]?.game) || "puyo";
+}
+
+export interface ReplayGeo {
+  cell: number;
+  /** Top of the hidden row; the visible field starts one cell below. */
+  top: number;
+  /** Left edge of each field, 6 cells wide. */
+  xs: number[];
+}
+
+/** Where the fields stand in a w x hh view for players of these kinds ("tetris" or "puyo"). As on the VS page, a Tetris
+ * player's HOLD is left of its field and NEXT right of it, and a Puyo player's NEXT is on the side facing the other
+ * player. Only the player who moves has them drawn, so the fields may stand as close as one of them needs: they move
+ * together before they get smaller. */
+export function replayGeo(w: number, hh: number, kinds: string[]): ReplayGeo {
+  const outer = (kind: string) => (kind === "tetris" ? 2.45 : 0.4);
+  const two = kinds.length >= 2;
+  const left = outer(kinds[0]);
+  const right = two ? outer(kinds[1]) : kinds[0] === "tetris" ? 2.45 : 1.95;
+  const fields = left + right + (two ? 12 : 6);
+  const minBay = !two ? 0 : kinds.includes("tetris") ? 2.8 : 2.3;
+  const cell = Math.max(8, Math.min(w / (fields + minBay), hh / 15.5));
+  const bay = two ? Math.max(minBay, Math.min(4.6, w / cell - fields)) : 0;
+  const x0 = (w - (fields + bay) * cell) / 2 + left * cell;
+  return { cell, top: (hh - 14.5 * cell) / 2 + 1.2 * cell, xs: two ? [x0, x0 + (6 + bay) * cell] : [x0] };
+}
+
+/** The mover's queue, and hold in Tetris, beside field i. Returns the area of each piece or pair. */
+export function drawReplaySides(p: CanvasRenderingContext2D, g: ReplayGeo, i: number, mv: any): Rect[] {
+  const c = g.cell, x0 = g.xs[i], right = x0 + 6 * c;
+  const queue = mv.q || [];
+  if (mv.k === "t") {
+    const held = mv.m[0] ? mv.pc : mv.h;
+    return [drawTetrisHold(p, x0 - HOLD_LEFT * c, g.top, c, held ?? -1, true),
+      ...drawTetrisNext(p, right + NEXT_RIGHT * c, g.top, c, queue.slice(0, 5), false, c < 24)];
+  }
+  // the first pair is the one being placed
+  const nx = i === 0 ? right + NEXT_PAIR_RIGHT * c : x0 - (1 + NEXT_PAIR_RIGHT) * c;
+  return drawNextQueue(p, nx, g.top, c, queue.slice(1, 3), i === 0 ? 1 : -1).map((s) => ({ x: s.x, y: s.y, w: s.c, h: 2 * s.c }));
 }
 
 export class ReplaysPage {
@@ -147,13 +186,9 @@ export class ReplaysPage {
     const d = this.cur.data;
     const mv = d.moves[this.k];
     const n = Math.max(1, (d.players || []).length);
-    const cell = Math.max(8, Math.min(w / (n === 2 ? 17 : 9), hh / 15.5));
-    const top = (hh - 14.5 * cell) / 2 + 1.2 * cell;
+    const geo = replayGeo(w, hh, Array.from({ length: n }, (_, i) => gameOf(d, i)));
+    const { cell, top, xs } = geo;
     const fieldW = 6 * cell;
-    const gap = 3 * cell;
-    const totalW = n === 2 ? 2 * fieldW + gap : fieldW;
-    const left = (w - totalW) / 2;
-    const xs = [left, left + fieldW + gap];
     for (let i = 0; i < n; i++) {
       const x0 = xs[i];
       const game = gameOf(d, i);
@@ -172,12 +207,6 @@ export class ReplaysPage {
         else if (!mine && mv.k === "t" && mv.ok === "tetris" && mv.ob) rows = tboardFromHex(mv.ob);
         else rows = this.lastBoard(i, "t") as Uint16Array || rows;
         drawStaticTField(p, x0, top, cell, rows, ghost);
-        if (mine && mv.k === "t") {
-          p.fillStyle = theme.INK2;
-          p.font = font(cell * 0.3, true);
-          textIn(p, { x: x0 + fieldW + 0.2 * cell, y: top + 0.9 * cell, w: 1.8 * cell, h: 0.45 * cell }, "NEXT", "center", "middle");
-          (mv.q || []).slice(0, 5).forEach((pc: number, k: number) => piecePreview(p, x0 + fieldW + 1.1 * cell, top + 1.8 * cell + k * 0.95 * cell, cell * 0.3, pc));
-        }
       } else {
         let board = newBoard();
         let ghost = null;
@@ -190,6 +219,7 @@ export class ReplaysPage {
         else board = (this.lastBoard(i, "p") as Int8Array) || board;
         drawStaticField(p, x0, top, cell, board, ghost);
       }
+      if (mine) drawReplaySides(p, geo, i, mv);
     }
     void MOVE_X;
     void MOVE_ROT;
