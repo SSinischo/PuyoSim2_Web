@@ -3,7 +3,7 @@
 import { TLabGame, SavedTGame, TetrisChallengeState, decodeTPosition } from "./game";
 import { loadTLabSettings, saveTLabSettings, TLabSettings, TLabMode } from "./settings";
 import { TLayoutManager, TPanelId, TPANEL_IDS, fitGrid } from "./layout";
-import { tboardGeo, tcellAt, tcolAt, drawTetrisField, drawTetrisEditField, drawTetrisQueuePanel, hitTestTQueue, TBoardGeo, TQueueHit } from "./render";
+import { tboardGeo, tcellAt, tcolAt, drawTetrisField, drawTetrisEditField, drawTetrisQueuePanel, drawTetrisSides, hitTestTQueue, TBoardGeo, TQueueHit } from "./render";
 import { openTLabMenu } from "./menu";
 import { icon } from "../sim/icons";
 import { storage } from "../util/storage";
@@ -86,9 +86,9 @@ export class TLabApp {
     this.queueCv = el("canvas", "cv");
     this.panels.queue.append(this.queueCv);
     this.infoHead = el("div", "i-head");
-    this.chHud = el("div", "ch-hud");
+    this.chHud = el("div", "ch-hud scroll");
     this.chHud.style.display = "none";
-    this.openerBox = el("div", "i-opener");
+    this.openerBox = el("div", "i-opener scroll");
     this.openerBox.style.display = "none";
     this.infoBody = el("div", "i-body scroll");
     this.panels.info.append(this.infoHead, this.chHud, this.openerBox, this.infoBody);
@@ -109,7 +109,8 @@ export class TLabApp {
     this.lm.onDone = () => this.relayout();
     this.lm.hiddenByOption = (id) =>
       (id === "bot" && (!this.s.bot_button || this.g.isChallenge || this.s.mode === "opener")) ||
-      (id === "hold" && !this.s.hold);
+      (id === "hold" && !this.s.hold) ||
+      (id === "queue" && this.lm.orient === "pc"); // always drawn beside the field there
     this.boardInput();
     this.queueInput();
     this.keyboard();
@@ -125,7 +126,7 @@ export class TLabApp {
     const onResize = () => this.relayout();
     window.addEventListener("resize", onResize);
     window.visualViewport?.addEventListener("resize", onResize);
-    new ResizeObserver(() => this.fitGrids()).observe(this.stage);
+    new ResizeObserver(onResize).observe(this.stage); // also when only the safe area changes
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.saveNow();
     });
@@ -345,6 +346,7 @@ export class TLabApp {
       e.preventDefault();
       if (this.lm.editing) return;
       const [x, y] = this.local(cv, e);
+      if (this.lm.sideQueue && this.queueTap(x, y)) return;
       if (this.s.mode === "edit") {
         const cell = tcellAt(this.geo, x, y);
         if (!cell) return;
@@ -389,15 +391,21 @@ export class TLabApp {
       e.preventDefault();
       if (this.lm.editing) return;
       const [x, y] = this.local(cv, e);
-      const hit = hitTestTQueue(this.queueHits, x, y);
-      if (!hit) return;
-      if (this.s.mode === "edit") {
-        this.g.paintQueueSlot(hit.kind, hit.index);
-        this.queueSave();
-      } else if (hit.kind === "hold" && this.s.hold) {
-        this.g.press("hold");
-      }
+      this.queueTap(x, y);
     });
+  }
+
+  /** A press on HOLD or the queue: swaps the piece, or sets it in Edit mode. False if the point is on neither. */
+  private queueTap(x: number, y: number): boolean {
+    const hit = hitTestTQueue(this.queueHits, x, y);
+    if (!hit) return false;
+    if (this.s.mode === "edit") {
+      this.g.paintQueueSlot(hit.kind, hit.index);
+      this.queueSave();
+    } else if (hit.kind === "hold" && this.s.hold) {
+      this.g.press("hold");
+    }
+    return true;
   }
 
   private keyboard() {
@@ -531,9 +539,14 @@ export class TLabApp {
   private render() {
     const g = this.g, s = this.s, p = g.p;
     const edit = s.mode === "edit" && !g.isChallenge;
+    const queue = g.shownQueue(edit ? Math.max(4, s.next_count) : s.next_count);
     if (this.lm.shown("board") || this.lm.editing) {
       const [ctx, w, h] = this.canvas(this.boardCv);
-      this.geo = tboardGeo(w, h);
+      this.geo = tboardGeo(w, h, this.lm.sideQueue);
+      if (this.lm.sideQueue) {
+        const usable = p.can_hold || p.phase !== PH_FALL;
+        this.queueHits = drawTetrisSides(ctx, this.geo, p.hold_piece, usable, queue, edit, s.hold, this.lm.orient !== "pc");
+      }
       if (edit) {
         drawTetrisEditField(ctx, this.geo, g.editColors);
       } else {
@@ -566,10 +579,9 @@ export class TLabApp {
         });
       }
     }
-    if (this.lm.shown("queue") || this.lm.editing) {
+    if (!this.lm.sideQueue && (this.lm.shown("queue") || this.lm.editing)) {
       const [ctx, w, h] = this.canvas(this.queueCv);
-      const q = g.shownQueue(edit ? Math.max(4, s.next_count) : s.next_count);
-      this.queueHits = drawTetrisQueuePanel(ctx, w, h, p.hold_piece, p.can_hold, q, edit, s.hold);
+      this.queueHits = drawTetrisQueuePanel(ctx, w, h, p.hold_piece, p.can_hold, queue, edit, s.hold);
     }
     this.renderUi();
     this.renderChallengeHud();

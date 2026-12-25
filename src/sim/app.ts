@@ -3,7 +3,7 @@
 import { SimGame, Report, SavedGame, PuyoChallengeState, firstPopsDims, analyzeChainDims, boardToStringDims } from "./game";
 import { loadSettings, saveSettings, SimSettings, Mode } from "./settings";
 import { LayoutManager, PanelId, PANEL_IDS, fitGrid } from "./layout";
-import { boardGeo, cellAt, columnAt, drawField, drawEditField, drawQueue, queueHit, BoardGeo, QueueSlot } from "./render";
+import { boardGeo, cellAt, columnAt, drawField, drawEditField, drawQueue, drawSideQueue, queueHit, BoardGeo, QueueSlot } from "./render";
 import { ChainResult, decodePosition } from "./chain";
 import { openMenu } from "./menu";
 import { icon } from "./icons";
@@ -90,7 +90,7 @@ export class SimApp {
     this.queueCv = el("canvas", "cv");
     this.panels.queue.append(this.queueCv);
     this.infoHead = el("div", "i-head");
-    this.chHud = el("div", "ch-hud");
+    this.chHud = el("div", "ch-hud scroll");
     this.chHud.style.display = "none";
     this.iconCv = el("canvas", "i-icons");
     this.infoBody = el("div", "i-body scroll");
@@ -107,7 +107,9 @@ export class SimApp {
     root.append(this.fab);
     this.lm = new LayoutManager(this.stage, this.panels, () => this.s.mode);
     this.lm.onDone = () => this.relayout();
-    this.lm.hiddenByOption = (id) => id === "bot" && (!this.s.bot_button || !this.g.isClassicBoard || this.g.isChallenge);
+    this.lm.hiddenByOption = (id) =>
+      (id === "bot" && (!this.s.bot_button || !this.g.isClassicBoard || this.g.isChallenge)) ||
+      (id === "queue" && this.sideQueue); // drawn beside the field instead
     this.boardInput();
     this.queueInput();
     this.keyboard();
@@ -123,7 +125,7 @@ export class SimApp {
     const onResize = () => this.relayout();
     window.addEventListener("resize", onResize);
     window.visualViewport?.addEventListener("resize", onResize);
-    new ResizeObserver(() => this.fitGrids()).observe(this.stage);
+    new ResizeObserver(onResize).observe(this.stage); // also when only the safe area changes
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") this.saveNow();
     });
@@ -375,6 +377,7 @@ export class SimApp {
       if (this.lm.editing) return;
       const g = this.g;
       const [x, y] = this.local(cv, e);
+      if (this.sideQueue && this.queueTap(x, y)) return;
       if (g.halted) {
         g.resume();
         return;
@@ -425,14 +428,24 @@ export class SimApp {
     const cv = this.queueCv;
     cv.addEventListener("pointerdown", (e) => {
       e.preventDefault();
-      if (this.lm.editing || this.s.mode !== "edit") return;
+      if (this.lm.editing) return;
       const [x, y] = this.local(cv, e);
-      const hit = queueHit(this.slots, x, y);
-      if (hit) {
-        this.g.paintQueue(hit[0], hit[1]);
-        this.queueSave();
-      }
+      this.queueTap(x, y);
     });
+  }
+
+  /** PC view: the queue is drawn on the board's canvas, beside the field, as on the VS page. */
+  private get sideQueue(): boolean {
+    return this.lm.orient === "pc";
+  }
+
+  /** A press on the queue recolours the blob under it (Edit mode only). False if there is none. */
+  private queueTap(x: number, y: number): boolean {
+    const hit = this.s.mode === "edit" ? queueHit(this.slots, x, y) : null;
+    if (!hit) return false;
+    this.g.paintQueue(hit[0], hit[1]);
+    this.queueSave();
+    return true;
   }
 
   private keyboard() {
@@ -586,9 +599,11 @@ export class SimApp {
   private render() {
     const g = this.g, s = this.s;
     const edit = s.mode === "edit" && !g.isChallenge;
+    const queue = g.queuePairs(edit ? Math.max(1, s.next_visible + 1) : s.next_visible);
     if (this.lm.shown("board") || this.lm.editing) {
       const [ctx, w, h] = this.canvas(this.boardCv);
-      this.geo = boardGeo(w, h, g.cols, g.vis);
+      this.geo = boardGeo(w, h, g.cols, g.vis, this.sideQueue);
+      if (this.sideQueue) this.slots = drawSideQueue(ctx, this.geo, queue, edit);
       if (edit && g.editState === "editing") {
         drawEditField(ctx, this.geo, g.editBoard, s.edit_preview ? this.predict().first : null, this.clock);
       } else if (edit && g.em && g.ep) {
@@ -616,10 +631,9 @@ export class SimApp {
         });
       }
     }
-    if (this.lm.shown("queue") || this.lm.editing) {
+    if (!this.sideQueue && (this.lm.shown("queue") || this.lm.editing)) {
       const [ctx, w, h] = this.canvas(this.queueCv);
-      const n = edit ? Math.max(1, s.next_visible + 1) : s.next_visible;
-      this.slots = drawQueue(ctx, w, h, g.queuePairs(n), edit);
+      this.slots = drawQueue(ctx, w, h, queue, edit);
     }
     this.renderUi();
     this.renderChallengeHud();

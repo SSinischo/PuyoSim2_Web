@@ -220,23 +220,139 @@ describe("Tetris Lab", () => {
   });
 });
 
-import { DEFAULT_LAYOUTS } from "../src/sim/layout";
-import { DEFAULT_TLAYOUTS } from "../src/tlab/layout";
+import { defaultLayout } from "../src/sim/layout";
+import { defaultTLayout } from "../src/tlab/layout";
+import { boardGeo, drawSideQueue, queueHit } from "../src/sim/render";
+import { tboardGeo, drawTetrisSides, hitTestTQueue } from "../src/tlab/render";
+import { drawNextQueue, NEXT_PAIR_RIGHT } from "../src/ui/board";
+import { drawTetrisHold, drawTetrisNext, HOLD_LEFT, NEXT_RIGHT, SCALE } from "../src/ui/tboard";
 
-describe("PC view layout & linear Tetris queue", () => {
+/** A canvas context that accepts every call and draws nothing. */
+const noCtx = (): any => new Proxy({}, { get: () => () => ({ addColorStop() {}, width: 0 }), set: () => true });
+
+describe("PC view layout, with hold and queue as on the VS page", () => {
   it("hides touch pads and maximizes board & stats space in PC layout", () => {
-    const ppc = DEFAULT_LAYOUTS.pc;
+    const ppc = defaultLayout("pc", 1400, 800);
     expect(ppc.move.visible).toBe(false);
     expect(ppc.rotate.visible).toBe(false);
     expect(ppc.board.h).toBeGreaterThan(0.85);
     expect(ppc.info.w).toBeGreaterThan(0.35);
 
-    const tpc = DEFAULT_TLAYOUTS.pc;
+    const tpc = defaultTLayout("pc", 1400, 800);
     expect(tpc.move.visible).toBe(false);
     expect(tpc.rotate.visible).toBe(false);
     expect(tpc.hold.visible).toBe(false);
     expect(tpc.board.h).toBeGreaterThan(0.85);
-    expect(tpc.queue.h).toBeGreaterThan(0.85);
-    expect(tpc.queue.w).toBeLessThan(0.16); // tall narrow vertical linear column
+    // hold and queue are drawn beside the field, not in a panel of their own
+    expect(ppc.queue.visible).toBe(false);
+    expect(tpc.queue.visible).toBe(false);
+  });
+
+  // visible page sizes (Safari's bars and the safe areas taken off) in px
+  const PHONES: [string, number, number][] = [
+    ["iPhone SE", 375, 553], ["iPhone 16", 393, 659], ["iPhone 15 Pro Max", 430, 739], ["iPhone 15 Pro Max, home screen app", 430, 839],
+  ];
+  const TABLETS: [string, number, number][] = [["iPad mini", 744, 1039], ["iPad", 820, 1086], ["iPad Pro 13", 1032, 1282]];
+  const LAND: [string, number, number][] = [
+    ["iPhone SE", 667, 331], ["iPhone 15 Pro Max", 814, 347], ["iPad mini", 1133, 650], ["iPad", 1180, 726], ["iPad Pro 13", 1376, 938],
+  ];
+  const PLAY = ["toolbar", "queue", "info", "move", "rotate", "hold", "bot"], EDIT = ["toolbar", "queue", "info", "palette", "editbar"];
+  const px = (l: any, id: string, W: number, H: number) => ({ x: l[id].x * W, y: l[id].y * H, w: l[id].w * W, h: l[id].h * H });
+  const hit = (a: any, b: any) => a.x + a.w > b.x + 0.5 && b.x + b.w > a.x + 0.5 && a.y + a.h > b.y + 0.5 && b.y + b.h > a.y + 0.5;
+  const checkPanels = (l: any, W: number, H: number, solid: any[]) => {
+    for (const set of [PLAY, EDIT]) {
+      const boxes = [...set.filter((id) => l[id]?.visible).map((id) => px(l, id, W, H)), ...solid];
+      boxes.forEach((a, i) => {
+        expect(a.x).toBeGreaterThanOrEqual(0);
+        expect(a.y).toBeGreaterThanOrEqual(0);
+        expect(a.x + a.w).toBeLessThanOrEqual(W + 0.5);
+        expect(a.y + a.h).toBeLessThanOrEqual(H + 0.5);
+        for (const b of boxes.slice(i + 1)) expect(hit(a, b), JSON.stringify([a, b])).toBe(false);
+      });
+    }
+    // thumbs: every pad is large enough, and within reach of its edge of the screen
+    for (const id of ["move", "rotate", "hold", "bot"]) {
+      if (!l[id]) continue;
+      const b = px(l, id, W, H);
+      expect(Math.min(b.w, b.h), id).toBeGreaterThanOrEqual(44);
+      expect(id === "move" ? b.x + b.w : W - b.x, id).toBeLessThanOrEqual(365);
+    }
+    expect(px(l, "toolbar", W, H).h).toBeGreaterThanOrEqual(38);
+  };
+
+  it("fits Tetris Lab to iPhones and iPads: hold left, next right, nothing overlapping, the field no smaller than before", () => {
+    for (const [o, list, old] of [["port", [...PHONES, ...TABLETS], [0.56, 0.6]], ["land", LAND, [0.31, 0.87]]] as const) {
+      for (const [name, W, H] of list) {
+        const l = defaultTLayout(o, W, H), b = px(l, "board", W, H);
+        expect(l.queue.visible).toBe(false);
+        const g = tboardGeo(b.w, b.h, true), was = tboardGeo(old[0] * W, old[1] * H);
+        expect(g.b, `${name} ${o}`).toBeGreaterThanOrEqual(was.b * 0.98);
+        const at = (r: any) => ({ x: r.x + b.x, y: r.y + b.y, w: r.w, h: r.h });
+        const sides = drawTetrisSides(noCtx(), g, 1, true, [0, 1, 2, 3, 4, 5], true, true, true).map(at);
+        const field = at({ x: g.x0, y: g.y0, w: 10 * g.b, h: 20 * g.b });
+        checkPanels(l, W, H, [field, ...sides]);
+        expect(px(l, "info", W, H).w, `${name} ${o}`).toBeGreaterThanOrEqual(85);
+        expect(px(l, "info", W, H).h, `${name} ${o}`).toBeGreaterThanOrEqual(o === "port" ? 200 : 100);
+      }
+    }
+  });
+
+  it("fits Puyo Lab to iPhones and iPads: nothing overlapping, the field no smaller than before", () => {
+    for (const [o, list, old] of [["port", [...PHONES, ...TABLETS], [0.575, 0.6]], ["land", LAND, [0.31, 0.865]]] as const) {
+      for (const [name, W, H] of list) {
+        const l = defaultLayout(o, W, H), b = px(l, "board", W, H);
+        for (const [cols, vis] of [[6, 12], [10, 18]]) {
+          const g = boardGeo(b.w, b.h, cols, vis), was = boardGeo(old[0] * W, old[1] * H, cols, vis);
+          expect(g.c, `${name} ${o} ${cols}x${vis}`).toBeGreaterThanOrEqual(was.c * 0.98);
+        }
+        checkPanels(l, W, H, [b]);
+      }
+    }
+  });
+
+  it("puts Tetris HOLD left and NEXT right of the field, exactly where the VS page has them", () => {
+    for (const [w, h] of [[1393, 1185], [758, 588], [500, 814], [300, 900]]) {
+      const g = tboardGeo(w, h, true);
+      const c = g.b / SCALE, top = g.y0 - c, right = g.x0 + 6 * c;
+      const hits = drawTetrisSides(noCtx(), g, 2, true, [0, 1, 2, 3, 4, 5], false, true);
+      const hold = hits.filter((q) => q.kind === "hold"), next = hits.filter((q) => q.kind === "queue");
+      expect(hold).toHaveLength(1);
+      expect(next).toHaveLength(6);
+      const same = (q: any, r: any) => { for (const k of ["x", "y", "w", "h"]) expect(q[k]).toBeCloseTo(r[k], 6); };
+      same(hold[0], drawTetrisHold(noCtx(), g.x0 - HOLD_LEFT * c, top, c, 2, true));
+      drawTetrisNext(noCtx(), right + NEXT_RIGHT * c, top, c, [0, 1, 2, 3, 4, 5]).forEach((r, i) => same(next[i], r));
+      expect(hold[0].x).toBeGreaterThanOrEqual(0);
+      expect(hold[0].x + hold[0].w).toBeLessThan(g.x0);
+      for (const q of next) {
+        expect(q.x).toBeGreaterThan(right);
+        expect(q.x + q.w).toBeLessThanOrEqual(w);
+        expect(q.y + q.h).toBeLessThan(g.y0 + 20 * g.b);
+        expect(hitTestTQueue(hits, q.x + q.w / 2, q.y + q.h / 2)).toBe(q);
+      }
+    }
+    expect(drawTetrisSides(noCtx(), tboardGeo(700, 900, true), -1, true, [1], false, false).map((q) => q.kind)).toEqual(["queue"]);
+  });
+
+  it("puts the Puyo queue right of the field as on the VS page, and keeps it on boards of any size", () => {
+    const pairs: [number, number][] = [[1, 2], [3, 4], [1, 1], [2, 3], [4, 4], [2, 2]];
+    const g = boardGeo(1400, 1185, 6, 12, true);
+    expect(drawSideQueue(noCtx(), g, pairs.slice(0, 2), false))
+      .toEqual(drawNextQueue(noCtx(), g.x0 + (6 + NEXT_PAIR_RIGHT) * g.c, g.y0, g.c, pairs.slice(0, 2)));
+    for (let cols = 4; cols <= 12; cols++) {
+      for (let vis = 6; vis <= 20; vis++) {
+        for (const [w, h] of [[1400, 1185], [760, 588], [400, 900]]) {
+          const b = boardGeo(w, h, cols, vis, true);
+          const slots = drawSideQueue(noCtx(), b, pairs, true);
+          expect(slots).toHaveLength(pairs.length);
+          for (const s of slots) {
+            expect(s.x).toBeGreaterThan(b.x0 + cols * b.c);
+            expect(s.x + s.c).toBeLessThanOrEqual(w);
+            expect(s.y + 2 * s.c).toBeLessThanOrEqual(b.y0 + b.h * b.c + 0.01);
+            expect(queueHit(slots, s.x + s.c / 2, s.y + s.c / 2)).toEqual([s.k, 1]);
+            expect(queueHit(slots, s.x + s.c / 2, s.y + s.c * 1.5)).toEqual([s.k, 0]);
+          }
+        }
+      }
+    }
   });
 });

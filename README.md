@@ -57,6 +57,11 @@ main page is replaced by the same note.
   incoming garbage for offset practice, saved positions and shareable position links (`#b=<board>&q=<pairs>`).
 - **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, bot move, edit colours,
   edit actions, toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.
+  Until it is customized, the phone and tablet layout is worked out from the screen's size (`defaultLayout` in
+  `src/sim/layout.ts`, `defaultTLayout` in `src/tlab/layout.ts`), so it fits an iPhone and an iPad in both orientations.
+- **Queue and hold:** both labs' PC view draws them beside the field with the VS page's own code (`drawNextQueue`,
+  `drawTetrisNext`, `drawTetrisHold`): hold at the upper left, next at the upper right. Tetris Lab does the same on phones
+  and tablets, unless the layout shows the "Hold & Next" panel.
 - **Bot:** Maximum's search as a solo builder (`SIM_PRESETS.solo` in `src/ai/search.ts`: `build_only`, `keep_fire`,
   `endless`) thinks about each Live/Paused position in a worker (`src/sim/bot.ts`, loaded only when a bot option is
   on), sampling more futures until the pair is placed. It ignores garbage and builds without popping as long as the

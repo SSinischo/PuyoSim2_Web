@@ -17,8 +17,8 @@ import { summary } from "../ai/base";
 import { playerRows } from "../gamestats";
 import type { AnyDecision, Game, TObs } from "../types";
 import { theme, INTENT_COLOR, font, roundRect, textIn, rgba, linear, hexRgb, Rect } from "./draw";
-import { drawPlayer, drawNextQueue, drawGarbageIndicator, drawNameHeader, drawScoreFooter, planCells } from "./board";
-import { drawTetrisPlayer, drawTetrisSide, drawGauge, tplanCells, tetrisStatsLine } from "./tboard";
+import { drawPlayer, drawNextQueue, drawGarbageIndicator, drawNameHeader, drawScoreFooter, planCells, NEXT_PAIR_RIGHT } from "./board";
+import { drawTetrisPlayer, drawTetrisSide, drawGauge, tplanCells, tetrisStatsLine, HOLD_LEFT, NEXT_RIGHT } from "./tboard";
 import { h, section, select, setOptions, setValue, optionValue, checkbox, setEnabled, escapeHtml, AutoCanvas, hasValue } from "./dom";
 import { keyName, buildKeymap } from "./controls";
 
@@ -499,13 +499,13 @@ export class PlayPage {
       const x0 = left + outerL * cell;
       const x1 = x0 + fieldW + centerBay * cell;
       xs = [x0, x1];
-      nextX = [x0 + fieldW + (t0 ? 0.6 : 0.65) * cell, t1 ? x1 + fieldW + 0.6 * cell : x1 - 1.65 * cell];
+      nextX = [x0 + fieldW + (t0 ? NEXT_RIGHT : NEXT_PAIR_RIGHT) * cell, t1 ? x1 + fieldW + NEXT_RIGHT * cell : x1 - 1.65 * cell];
       nextToward = [1, t1 ? 1 : -1];
       info = { x: x0 + fieldW + 0.45 * cell, w: (centerBay - 0.9) * cell };
     } else {
       const x0 = left + outerL * cell;
       xs = [x0];
-      nextX = [x0 + fieldW + (t0 ? 0.6 : 0.75) * cell];
+      nextX = [x0 + fieldW + (t0 ? NEXT_RIGHT : 0.75) * cell];
       nextToward = [1];
       info = { x: x0 + fieldW + 0.45 * cell, w: (outerR - 0.55) * cell };
     }
@@ -550,7 +550,7 @@ export class PlayPage {
         textIn(p, { x: x0, y: subY, w: fieldW, h: cell * 0.85 }, text, "left", "top", true);
       }
       const k0 = pl.pair_idx + (pl.phase === PH_FALL && pl.piece ? 1 : 0);
-      drawNextQueue(p, nextX[i], top, cell, m.pair(k0), m.pair(k0 + 1), nextToward[i]);
+      drawNextQueue(p, nextX[i], top, cell, [m.pair(k0), m.pair(k0 + 1)], nextToward[i]);
     });
     const cd = s.countdownText();
     if (cd) {
@@ -655,7 +655,7 @@ export class PlayPage {
     p.fillStyle = theme.INK2;
     p.font = font(cell * 0.28);
     textIn(p, { x: x0, y: subY, w: fieldW, h: cell * 0.85 }, tetrisStatsLine(pl), "left", "top", true);
-    drawTetrisSide(p, nx, x0 - 2.35 * cell, top, cell, pl);
+    drawTetrisSide(p, nx, x0 - HOLD_LEFT * cell, top, cell, pl);
     const opp = m.opponent(pl);
     if (opp && opp.kind === "puyo" && pl.gauge > 0) {
       p.fillStyle = pl.gauge < 20 ? theme.GOOD : pl.gauge < 40 ? theme.WARN : theme.BAD;

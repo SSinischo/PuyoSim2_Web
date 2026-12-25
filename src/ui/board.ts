@@ -356,29 +356,57 @@ export function drawPair(p: Ctx, x: number, y: number, cell: number, pair: [numb
   if (c) fp.blob(0, 1, c, alpha);
 }
 
-export function drawNextQueue(p: Ctx, nx: number, top: number, cell: number, first: [number, number], second: [number, number], toward = 1) {
+/** Where the queue stands beside a field, in cells: this far right of it. */
+export const NEXT_PAIR_RIGHT = 0.65;
+/** Distance between the smaller pairs of the queue, in cells. */
+const NEXT_PAIR_PITCH = 1.62;
+
+/** One queued pair as drawn: its bottom-left blob column at x, top edge y, blob size c. */
+export interface PairSlot {
+  k: number;
+  x: number;
+  y: number;
+  c: number;
+}
+
+/** The queue beside a field: the next pair boxed at full size, the later ones smaller below it, shifted `toward` (1 right,
+ * -1 left). Used by the VS page and Puyo Lab. `now` marks the first pair as the one in play (the lab's editor). */
+export function drawNextQueue(p: Ctx, nx: number, top: number, cell: number, pairs: [number, number][], toward = 1, now = false): PairSlot[] {
   const c = cell;
+  const slots: PairSlot[] = [];
+  if (!pairs.length) return slots;
   const box = { x: nx - c * 0.2, y: top + c * 1.4, w: c * 1.4, h: c * 2.4 };
-  p.fillStyle = theme.INK2;
+  p.fillStyle = now ? theme.ACCENT : theme.INK2;
   p.font = font(c * 0.31, true);
-  textIn(p, { x: box.x, y: top + c * 0.9, w: box.w, h: c * 0.45 }, "NEXT", "center", "middle");
+  textIn(p, { x: box.x, y: top + c * 0.9, w: box.w, h: c * 0.45 }, now ? "NOW" : "NEXT", "center", "middle");
   p.fillStyle = linear(p, box.x, box.y, box.x, box.y + box.h, [[0, "#171e2b"], [1, "#101520"]]);
-  p.strokeStyle = "#334159";
+  p.strokeStyle = now ? theme.ACCENT : "#334159";
   p.lineWidth = Math.max(1.4, c * 0.048);
   roundRect(p, box, c * 0.24);
   p.fill();
   p.stroke();
-  drawPair(p, nx, top + 1.6 * c, c, first);
+  drawPair(p, nx, top + 1.6 * c, c, pairs[0]);
+  slots.push({ k: 0, x: nx, y: top + 1.6 * c, c });
   const s = 0.64;
   const sx = nx + ((1 - s) * c) / 2 + toward * 0.24 * c;
-  const sub = { x: sx - c * 0.12, y: top + c * 4.02, w: c * s + c * 0.24, h: c * s * 2 + c * 0.24 };
-  p.fillStyle = rgba("#111622", 0.85);
-  p.strokeStyle = "#232d3f";
-  p.lineWidth = Math.max(1, c * 0.035);
-  roundRect(p, sub, c * 0.18);
-  p.fill();
-  p.stroke();
-  drawPair(p, sx, top + 4.14 * c, c * s, second, 0.72);
+  for (let k = 1; k < pairs.length; k++) {
+    const y = top + c * (4.02 + (k - 1) * NEXT_PAIR_PITCH);
+    const sub = { x: sx - c * 0.12, y, w: c * s + c * 0.24, h: c * s * 2 + c * 0.24 };
+    p.fillStyle = rgba("#111622", 0.85);
+    p.strokeStyle = "#232d3f";
+    p.lineWidth = Math.max(1, c * 0.035);
+    roundRect(p, sub, c * 0.18);
+    p.fill();
+    p.stroke();
+    drawPair(p, sx, y + 0.12 * c, c * s, pairs[k], 0.72);
+    slots.push({ k, x: sx, y: y + 0.12 * c, c: c * s });
+  }
+  return slots;
+}
+
+/** Height of a queue of n pairs in cells, from the field's hidden row down. */
+export function nextQueueHeight(n: number): number {
+  return n <= 1 ? 3.85 : 4.02 + (n - 2) * NEXT_PAIR_PITCH + 1.55;
 }
 
 const GARBAGE_ICONS: [number, string][] = [[720, "crown"], [360, "moon"], [180, "star"], [30, "rock"], [6, "large"], [1, "small"]];

@@ -34,50 +34,88 @@ export type Orient = "port" | "land" | "pc";
 
 const g = (x: number, y: number, w: number, h: number, z = 1, visible = true): PanelGeom => ({ x, y, w, h, visible, opacity: 1, z });
 
-/** Defaults sized for phones (portrait/landscape) and a dedicated PC layout (no touch pads, maximized board & stats). */
-export const DEFAULT_LAYOUTS: Record<Orient, Layout> = {
-  port: {
-    toolbar: g(0, 0, 1, 0.056, 5),
-    board: g(0.005, 0.062, 0.575, 0.6, 1),
-    queue: g(0.59, 0.062, 0.405, 0.15, 1),
-    info: g(0.59, 0.222, 0.405, 0.44, 1),
-    move: g(0.01, 0.675, 0.56, 0.315, 2),
-    rotate: g(0.585, 0.675, 0.405, 0.215, 2),
-    bot: g(0.585, 0.9, 0.405, 0.09, 2),
-    palette: g(0.01, 0.675, 0.98, 0.12, 2),
-    editbar: g(0.01, 0.805, 0.98, 0.185, 2),
-  },
-  land: {
-    toolbar: g(0, 0, 1, 0.11, 5),
-    info: g(0.005, 0.125, 0.33, 0.33, 1),
-    move: g(0.005, 0.47, 0.33, 0.52, 2),
-    board: g(0.345, 0.125, 0.31, 0.865, 1),
-    queue: g(0.665, 0.125, 0.33, 0.31, 1),
-    rotate: g(0.665, 0.47, 0.33, 0.38, 2),
-    bot: g(0.665, 0.865, 0.33, 0.125, 2),
-    palette: g(0.005, 0.47, 0.33, 0.24, 2),
-    editbar: g(0.005, 0.72, 0.33, 0.27, 2),
-  },
-  pc: {
-    toolbar: g(0, 0, 1, 0.062, 5),
-    board: g(0.02, 0.075, 0.44, 0.905, 1),
-    queue: g(0.47, 0.075, 0.11, 0.905, 1),
-    info: g(0.59, 0.075, 0.39, 0.815, 1),
-    bot: g(0.59, 0.902, 0.39, 0.078, 2),
-    move: g(0.01, 0.675, 0.32, 0.31, 2, false),
-    rotate: g(0.66, 0.675, 0.32, 0.21, 2, false),
-    palette: g(0.59, 0.64, 0.39, 0.115, 2),
-    editbar: g(0.59, 0.768, 0.39, 0.212, 2),
-  },
+/** PC view: no touch pads, the board as large as it goes, statistics beside it. */
+const PC_LAYOUT: Layout = {
+  toolbar: g(0, 0, 1, 0.062, 5),
+  board: g(0.02, 0.075, 0.56, 0.905, 1), // with the queue beside the field
+  queue: g(0.47, 0.075, 0.11, 0.905, 1, false),
+  info: g(0.59, 0.075, 0.39, 0.815, 1),
+  bot: g(0.59, 0.902, 0.39, 0.078, 2),
+  move: g(0.01, 0.675, 0.32, 0.31, 2, false),
+  rotate: g(0.66, 0.675, 0.32, 0.21, 2, false),
+  palette: g(0.59, 0.64, 0.39, 0.115, 2),
+  editbar: g(0.59, 0.768, 0.39, 0.212, 2),
 };
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+/** Space between panels, in px. */
+const GAP = 5;
+
+/** The rows of a touch layout in px, the same in botH labs. Portrait: toolbar, board, touch pads; the pads take 30% of the
+ * height (a thumb's reach at most on a tablet), or what is left when a field `need` px tall already fills the width.
+ * Landscape: the board under the toolbar over the full height, the pads at the bottom of the columns beside it. */
+export function touchRows(o: "port" | "land", H: number, need = Infinity) {
+  if (o === "land") {
+    const bar = clamp(H * 0.11, 38, 56), board = H - bar - 2 * GAP;
+    return { bar, boardY: bar + GAP, board, pads: Math.min(board, clamp(H * 0.515, 150, 270)) };
+  }
+  const bar = clamp(H * 0.056, 40, 56), least = clamp(H * 0.3, 160, 270), room = H - bar - 3 * GAP;
+  const pads = clamp(room - need, least, Math.max(least, H * 0.36));
+  return { bar, boardY: bar + GAP, board: room - pads, pads };
+}
+
+/** A panel from its box in px on a W x H stage. */
+export const pxPanel = (W: number, H: number) => (x: number, y: number, w: number, h: number, z = 1, visible = true): PanelGeom =>
+  g(x / W, y / H, w / W, h / H, z, visible);
+
+/** The default layout for a stage of W x H px. PC view is the same at any size; the touch layouts (phones and tablets) are
+ * worked out from the screen, so the board gets all the room the pads don't need. */
+export function defaultLayout(o: Orient, W: number, H: number): Layout {
+  if (o === "pc") return JSON.parse(JSON.stringify(PC_LAYOUT));
+  const p = pxPanel(W, H);
+  if (o === "port") {
+    const bw = W * 0.575, { bar, boardY, board, pads } = touchRows("port", H, 13 * ((bw - 12) / 6) + 8);
+    const c = Math.min((bw - 12) / 6, (board - 8) / 13);
+    const qh = Math.min(board * 0.35, 2.6 * Math.max(40, c) + 8); // pairs about as large as those on the field
+    const rx = W * 0.59, rw = W * 0.405, py = H - GAP - pads, mw = Math.min(W * 0.56, 360), tw = Math.min(rw, 300);
+    return {
+      toolbar: p(0, 0, W, bar, 5),
+      board: p(2, boardY, bw, board),
+      queue: p(rx, boardY, rw, qh),
+      info: p(rx, boardY + qh + GAP, rw, board - qh - GAP),
+      move: p(4, py, mw, pads, 2),
+      rotate: p(W - 2 - tw, py, tw, pads * 0.69, 2),
+      bot: p(W - 2 - tw, py + pads * 0.71, tw, pads * 0.29, 2),
+      palette: p(4, py, W - 8, pads * 0.38, 2),
+      editbar: p(4, py + pads * 0.41, W - 8, pads * 0.59, 2),
+    };
+  }
+  const { bar, boardY, board, pads } = touchRows("land", H);
+  const c = (board - 8) / 13, bw = Math.max(W * 0.31, 6 * c + 12), side = (W - bw) / 2 - 2 * GAP, pw = Math.min(side, 320);
+  const qh = 2.6 * Math.max(Math.min(40, board * 0.14), c) + 8, py = H - GAP - pads;
+  const stack = Math.min(board - qh - GAP, 300), sy = H - GAP - stack, botH = Math.max(44, stack * 0.24);
+  return {
+    toolbar: p(0, 0, W, bar, 5),
+    info: p(GAP, boardY, side, board - pads - GAP),
+    move: p(GAP, py, pw, pads, 2),
+    board: p((W - bw) / 2, boardY, bw, board),
+    queue: p(W - GAP - side, boardY, side, qh),
+    rotate: p(W - GAP - pw, sy, pw, stack - botH - GAP, 2),
+    bot: p(W - GAP - pw, H - GAP - botH, pw, botH, 2),
+    palette: p(GAP, py, side, pads * 0.46, 2),
+    editbar: p(GAP, py + pads * 0.49, side, pads * 0.51, 2),
+  };
+}
 
 const key = (o: Orient) => `sim:layout:${o}`;
 
-export function loadLayout(o: Orient): Layout {
+/** The user's own layout if there is one, else the default for a stage of W x H px. */
+export function loadLayout(o: Orient, W: number, H: number): Layout {
   const saved = storage.get<Partial<Layout>>(key(o), {});
-  const out = {} as Layout;
+  const out = {} as Layout, def = defaultLayout(o, W, H);
   for (const id of PANEL_IDS) {
-    const d = DEFAULT_LAYOUTS[o][id];
+    const d = def[id];
     const s = saved && (saved as any)[id];
     out[id] = s && typeof s.x === "number" ? { ...d, ...s } : { ...d };
   }
@@ -89,7 +127,6 @@ export function saveLayout(o: Orient, l: Layout) {
 }
 
 const MIN_W = 0.08, MIN_H = 0.04;
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** Positions panels and runs the layout editor. */
 export class LayoutManager {
@@ -100,6 +137,7 @@ export class LayoutManager {
   private layer: HTMLDivElement;
   private bar: HTMLDivElement;
   private overlays = new Map<PanelId, HTMLDivElement>();
+  private unedited = ""; // the layout as it was when the editor opened
   private barTop: number | null = null; // px from the top of the window, null = default
   /** Which panels the editor shows: the play set (move pad, rotate) or the edit set (colours, edit actions). */
   editSet: "play" | "edit" = "play";
@@ -109,7 +147,7 @@ export class LayoutManager {
 
   constructor(public stage: HTMLElement, public panels: Record<PanelId, HTMLElement>, public mode: () => Mode) {
     this.orient = this.currentOrient();
-    this.layout = loadLayout(this.orient);
+    this.layout = this.load();
     this.layer = document.createElement("div");
     this.layer.className = "ly-layer";
     this.bar = document.createElement("div");
@@ -127,11 +165,17 @@ export class LayoutManager {
   /** Re-read the orientation (on resize) and position everything. */
   refresh() {
     const o = this.currentOrient();
-    if (o !== this.orient) {
+    if (o !== this.orient || !this.editing) {
       this.orient = o;
-      this.layout = loadLayout(o);
+      this.layout = this.load();
+      this.unedited = JSON.stringify(this.layout);
     }
     this.apply();
+  }
+
+  private load(): Layout {
+    const r = this.stage.getBoundingClientRect();
+    return loadLayout(this.orient, r.width || window.innerWidth, r.height || window.innerHeight);
   }
 
   shown(id: PanelId): boolean {
@@ -155,7 +199,7 @@ export class LayoutManager {
       if (id === "info" && !this.editing && this.orient === "pc") {
         if (pcEdit && this.layout.palette.visible && gm.y + gm.h > this.layout.palette.y - 0.01) {
           gm = { ...gm, h: Math.max(0.2, this.layout.palette.y - gm.y - 0.012) };
-        } else if (pcNoBot && Math.abs(gm.h - DEFAULT_LAYOUTS.pc.info.h) < 0.01) {
+        } else if (pcNoBot && Math.abs(gm.h - PC_LAYOUT.info.h) < 0.01) {
           gm = { ...gm, h: 0.905 };
         }
       }
@@ -168,6 +212,7 @@ export class LayoutManager {
       place(ov, gm);
       ov.style.zIndex = String(100 + gm.z);
       ov.style.display = this.editing && editShown ? "" : "none";
+      if (id === "board") (ov.querySelector(".ly-name") as HTMLElement).textContent = this.orient === "pc" ? "Board & next pairs" : PANEL_NAMES.board;
       (ov.querySelector(".ly-op") as HTMLElement).textContent = `${Math.round(gm.opacity * 100)}%`;
     }
     this.renderBar();
@@ -176,6 +221,7 @@ export class LayoutManager {
   start() {
     this.editSet = this.mode() === "edit" ? "edit" : "play";
     this.editing = true;
+    this.unedited = JSON.stringify(this.layout);
     this.stage.classList.add("ly-editing");
     this.bar.style.display = "";
     this.apply();
@@ -185,14 +231,16 @@ export class LayoutManager {
     this.editing = false;
     this.stage.classList.remove("ly-editing");
     this.bar.style.display = "none";
-    saveLayout(this.orient, this.layout);
+    // an untouched default stays a default, so it keeps following the screen's size
+    if (JSON.stringify(this.layout) !== this.unedited) saveLayout(this.orient, this.layout);
     this.apply();
     this.onDone?.();
   }
 
   reset() {
-    this.layout = JSON.parse(JSON.stringify(DEFAULT_LAYOUTS[this.orient]));
-    saveLayout(this.orient, this.layout);
+    storage.remove(key(this.orient));
+    this.layout = this.load();
+    this.unedited = JSON.stringify(this.layout);
     this.apply();
   }
 
@@ -341,7 +389,7 @@ export class LayoutManager {
     const xs = [0, 1, 0.5], ys = [0, 1, 0.5];
     for (const k of PANEL_IDS) {
       const o = this.layout[k];
-      if (k === id || !o.visible) continue;
+      if (k === id || !o.visible || this.hiddenByOption(k)) continue;
       xs.push(o.x, o.x + o.w);
       ys.push(o.y, o.y + o.h);
     }

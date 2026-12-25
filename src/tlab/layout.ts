@@ -2,7 +2,9 @@
  * safe screen area, kept separately for portrait and landscape, with drag/resize/hide/fade editor. */
 import { storage } from "../util/storage";
 import { isPcLayout } from "../util/device";
-import { fitGrid } from "../sim/layout";
+import { fitGrid, pxPanel, touchRows } from "../sim/layout";
+import { HOLD_BOTTOM, SCALE } from "../ui/tboard";
+import { tboardGeo, tboardHeight, tboardWidth } from "./render";
 import type { TLabMode } from "./settings";
 
 export type TPanelId = "toolbar" | "board" | "queue" | "info" | "move" | "rotate" | "hold" | "bot" | "palette" | "editbar";
@@ -28,52 +30,72 @@ export type Orient = "port" | "land" | "pc";
 
 const g = (x: number, y: number, w: number, h: number, z = 1, visible = true): TPanelGeom => ({ x, y, w, h, visible, opacity: 1, z });
 
-export const DEFAULT_TLAYOUTS: Record<Orient, TLayout> = {
-  port: {
-    toolbar: g(0, 0, 1, 0.056, 5),
-    board: g(0.005, 0.062, 0.56, 0.6, 1),
-    queue: g(0.575, 0.062, 0.18, 0.6, 1),
-    info: g(0.765, 0.062, 0.23, 0.6, 1),
-    move: g(0.01, 0.675, 0.55, 0.315, 2),
-    rotate: g(0.575, 0.675, 0.415, 0.165, 2),
-    hold: g(0.575, 0.85, 0.20, 0.14, 2),
-    bot: g(0.785, 0.85, 0.205, 0.14, 2),
-    palette: g(0.01, 0.675, 0.98, 0.12, 2),
-    editbar: g(0.01, 0.805, 0.98, 0.185, 2),
-  },
-  land: {
-    toolbar: g(0, 0, 1, 0.105, 5),
-    info: g(0.005, 0.12, 0.30, 0.34, 1),
-    move: g(0.005, 0.475, 0.30, 0.515, 2),
-    board: g(0.315, 0.12, 0.31, 0.87, 1),
-    queue: g(0.635, 0.12, 0.11, 0.87, 1),
-    rotate: g(0.755, 0.12, 0.24, 0.44, 2),
-    hold: g(0.755, 0.575, 0.24, 0.20, 2),
-    bot: g(0.755, 0.79, 0.24, 0.20, 2),
-    palette: g(0.005, 0.475, 0.30, 0.24, 2),
-    editbar: g(0.005, 0.725, 0.30, 0.265, 2),
-  },
-  pc: {
-    toolbar: g(0, 0, 1, 0.062, 5),
-    board: g(0.02, 0.075, 0.42, 0.905, 1),
-    queue: g(0.45, 0.075, 0.125, 0.905, 1),
-    info: g(0.588, 0.075, 0.392, 0.815, 1),
-    bot: g(0.588, 0.902, 0.392, 0.078, 2),
-    move: g(0.01, 0.675, 0.32, 0.31, 2, false),
-    rotate: g(0.66, 0.675, 0.32, 0.165, 2, false),
-    hold: g(0.66, 0.85, 0.15, 0.14, 2, false),
-    palette: g(0.588, 0.64, 0.392, 0.115, 2),
-    editbar: g(0.588, 0.768, 0.392, 0.212, 2),
-  },
+/** PC view: no touch pads, the board as large as it goes, statistics beside it. */
+const PC_LAYOUT: TLayout = {
+  toolbar: g(0, 0, 1, 0.062, 5),
+  board: g(0.02, 0.075, 0.555, 0.905, 1), // with Hold and Next beside the field
+  queue: g(0.45, 0.075, 0.125, 0.905, 1, false),
+  info: g(0.588, 0.075, 0.392, 0.815, 1),
+  bot: g(0.588, 0.902, 0.392, 0.078, 2),
+  move: g(0.01, 0.675, 0.32, 0.31, 2, false),
+  rotate: g(0.66, 0.675, 0.32, 0.165, 2, false),
+  hold: g(0.66, 0.85, 0.15, 0.14, 2, false),
+  palette: g(0.588, 0.64, 0.392, 0.115, 2),
+  editbar: g(0.588, 0.768, 0.392, 0.212, 2),
 };
+
+/** The default layout for a stage of W x H px. On phones and tablets it is worked out from the screen: HOLD and NEXT stand
+ * beside the field as on the VS page (the queue panel is off; a layout that shows it gets them in that panel instead), and
+ * the info panel uses the column under HOLD, or the one left of it in landscape. */
+export function defaultTLayout(o: Orient, W: number, H: number): TLayout {
+  if (o === "pc") return JSON.parse(JSON.stringify(PC_LAYOUT));
+  const p = pxPanel(W, H), GAP = 5;
+  if (o === "port") {
+    const bw = W - 4;
+    const { bar, boardY, board, pads } = touchRows("port", H, tboardHeight(bw));
+    const f = tboardGeo(bw, board, true);
+    const iy = boardY + f.y0 + (HOLD_BOTTOM * f.b) / SCALE + 8, py = H - GAP - pads;
+    const mw = Math.min(W * 0.55, 360), rw = Math.min(W * 0.415, 300), rx = W - 4 - rw, low = pads * 0.55;
+    return {
+      toolbar: p(0, 0, W, bar, 5),
+      board: p(2, boardY, bw, board),
+      queue: p(W * 0.765, boardY, W * 0.23, board, 1, false),
+      info: p(4, iy, 2 + f.x0 - 14, boardY + f.y0 + 20 * f.b + 5 - iy),
+      move: p(4, py, mw, pads, 2),
+      rotate: p(rx, py, rw, pads * 0.52, 2),
+      hold: p(rx, py + low, rw * 0.49, pads - low, 2),
+      bot: p(rx + rw * 0.51, py + low, rw * 0.49, pads - low, 2),
+      palette: p(4, py, W - 8, pads * 0.38, 2),
+      editbar: p(4, py + pads * 0.41, W - 8, pads * 0.59, 2),
+    };
+  }
+  const { bar, boardY, board, pads } = touchRows("land", H);
+  const bw = Math.min(tboardWidth(board), W * 0.52), side = (W - bw) / 2 - 2 * GAP, pw = Math.min(side, 320);
+  const py = H - GAP - pads, stack = Math.min(board, 360), sy = H - GAP - stack;
+  return {
+    toolbar: p(0, 0, W, bar, 5),
+    info: p(GAP, boardY, side, board - pads - GAP),
+    move: p(GAP, py, pw, pads, 2),
+    board: p((W - bw) / 2, boardY, bw, board),
+    queue: p(W * 0.635, boardY, W * 0.11, board, 1, false),
+    rotate: p(W - GAP - pw, sy, pw, stack * 0.5, 2),
+    hold: p(W - GAP - pw, sy + stack * 0.52, pw, stack * 0.23, 2),
+    bot: p(W - GAP - pw, sy + stack * 0.77, pw, stack * 0.23, 2),
+    palette: p(GAP, py, side, pads * 0.46, 2),
+    editbar: p(GAP, py + pads * 0.49, side, pads * 0.51, 2),
+  };
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 const key = (o: Orient) => `tlab:layout:${o}`;
 
-export function loadTLayout(o: Orient): TLayout {
+/** The user's own layout if there is one, else the default for a stage of W x H px. */
+export function loadTLayout(o: Orient, W: number, H: number): TLayout {
   const saved = storage.get<Partial<TLayout>>(key(o), {});
-  const out = {} as TLayout;
+  const out = {} as TLayout, def = defaultTLayout(o, W, H);
   for (const id of TPANEL_IDS) {
-    const d = DEFAULT_TLAYOUTS[o][id];
+    const d = def[id];
     const s = saved && (saved as any)[id];
     out[id] = s && typeof s.x === "number" ? { ...d, ...s } : { ...d };
   }
@@ -85,7 +107,6 @@ export function saveTLayout(o: Orient, l: TLayout) {
 }
 
 const MIN_W = 0.08, MIN_H = 0.04;
-const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 function place(el: HTMLElement, gm: TPanelGeom) {
   el.style.left = `${gm.x * 100}%`;
@@ -102,6 +123,7 @@ export class TLayoutManager {
   private layer: HTMLDivElement;
   private bar: HTMLDivElement;
   private overlays = new Map<TPanelId, HTMLDivElement>();
+  private unedited = ""; // the layout as it was when the editor opened
   private barTop: number | null = null;
   editSet: "play" | "edit" = "play";
   onDone: (() => void) | null = null;
@@ -109,7 +131,7 @@ export class TLayoutManager {
 
   constructor(public stage: HTMLElement, public panels: Record<TPanelId, HTMLElement>, public mode: () => TLabMode) {
     this.orient = this.currentOrient();
-    this.layout = loadTLayout(this.orient);
+    this.layout = this.load();
     this.layer = document.createElement("div");
     this.layer.className = "ly-layer";
     this.bar = document.createElement("div");
@@ -126,16 +148,28 @@ export class TLayoutManager {
 
   refresh() {
     const o = this.currentOrient();
-    if (o !== this.orient) {
+    if (o !== this.orient || !this.editing) {
       this.orient = o;
-      this.layout = loadTLayout(o);
+      this.layout = this.load();
+      this.unedited = JSON.stringify(this.layout);
     }
     this.apply();
+  }
+
+  private load(): TLayout {
+    const r = this.stage.getBoundingClientRect();
+    return loadTLayout(this.orient, r.width || window.innerWidth, r.height || window.innerHeight);
   }
 
   shown(id: TPanelId): boolean {
     const modes = TPANEL_MODES[id];
     return this.layout[id].visible && !this.hiddenByOption(id) && (modes === null || modes.includes(this.mode()));
+  }
+
+  /** HOLD and NEXT are drawn on the board's canvas, beside the field, as on the VS page: always in PC view, elsewhere unless
+   * the layout has their own panel. */
+  get sideQueue(): boolean {
+    return this.orient === "pc" || !this.layout.queue.visible;
   }
 
   private inSet(id: TPanelId): boolean {
@@ -153,7 +187,7 @@ export class TLayoutManager {
       if (id === "info" && !this.editing && this.orient === "pc") {
         if (pcEdit && this.layout.palette.visible && gm.y + gm.h > this.layout.palette.y - 0.01) {
           gm = { ...gm, h: Math.max(0.2, this.layout.palette.y - gm.y - 0.012) };
-        } else if (pcNoBot && Math.abs(gm.h - DEFAULT_TLAYOUTS.pc.info.h) < 0.01) {
+        } else if (pcNoBot && Math.abs(gm.h - PC_LAYOUT.info.h) < 0.01) {
           gm = { ...gm, h: 0.905 };
         }
       }
@@ -166,6 +200,7 @@ export class TLayoutManager {
       place(ov, gm);
       ov.style.zIndex = String(100 + gm.z);
       ov.style.display = this.editing && editShown ? "" : "none";
+      if (id === "board") (ov.querySelector(".ly-name") as HTMLElement).textContent = this.sideQueue ? "Board, hold & next" : TPANEL_NAMES.board;
       (ov.querySelector(".ly-op") as HTMLElement).textContent = `${Math.round(gm.opacity * 100)}%`;
     }
     this.renderBar();
@@ -174,6 +209,7 @@ export class TLayoutManager {
   start() {
     this.editSet = this.mode() === "edit" ? "edit" : "play";
     this.editing = true;
+    this.unedited = JSON.stringify(this.layout);
     this.stage.classList.add("ly-editing");
     this.bar.style.display = "";
     this.apply();
@@ -183,14 +219,16 @@ export class TLayoutManager {
     this.editing = false;
     this.stage.classList.remove("ly-editing");
     this.bar.style.display = "none";
-    saveTLayout(this.orient, this.layout);
+    // an untouched default stays a default, so it keeps following the screen's size
+    if (JSON.stringify(this.layout) !== this.unedited) saveTLayout(this.orient, this.layout);
     this.apply();
     this.onDone?.();
   }
 
   reset() {
-    this.layout = JSON.parse(JSON.stringify(DEFAULT_TLAYOUTS[this.orient]));
-    saveTLayout(this.orient, this.layout);
+    storage.remove(key(this.orient));
+    this.layout = this.load();
+    this.unedited = JSON.stringify(this.layout);
     this.apply();
   }
 
@@ -334,7 +372,7 @@ export class TLayoutManager {
   private snapEdges(skip: TPanelId): [number[], number[]] {
     const xs = [0, 0.5, 1], ys = [0, 0.5, 1];
     for (const k of TPANEL_IDS) {
-      if (k === skip || !this.layout[k].visible) continue;
+      if (k === skip || !this.layout[k].visible || this.hiddenByOption(k)) continue;
       const gm = this.layout[k];
       xs.push(gm.x, gm.x + gm.w);
       ys.push(gm.y, gm.y + gm.h);

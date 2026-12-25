@@ -1,10 +1,13 @@
 /** Canvas drawing for Tetris Lab: live field, ghost, clear animation, opener target slots, bot plan,
- * edited board, and the Hold + Next queue panel. Built on ui/tboard.ts so desktop and lab look identical. */
+ * edited board, and Hold + Next: beside the field as on the VS page, or in a panel of their own (customized layouts).
+ * Built on ui/tboard.ts so desktop and lab look identical. */
 import * as tc from "../tetris/core";
 import { TetrisPlayer } from "../tetris/engine";
 import { PH_FALL, PH_CLEAR } from "../puyo/phases";
 import { W, H, VIS, PIECE_NAMES, cdx, cdy } from "../tetris/rules";
-import { TFieldPainter, piecePreview, drawTetrisPopup } from "../ui/tboard";
+import {
+  TFieldPainter, piecePreview, drawTetrisPopup, drawTetrisNext, drawTetrisHold, SCALE, HOLD_LEFT, NEXT_RIGHT,
+} from "../ui/tboard";
 import { drawResult } from "../ui/board";
 import { theme, rgba, font, roundRect, linear, textIn } from "../ui/draw";
 
@@ -16,11 +19,18 @@ export interface TBoardGeo {
   y0: number; // top of the 20 visible rows
 }
 
-/** Largest 10x20 (+1.5 buffer headroom) field fitting a w x h box. */
-export function tboardGeo(w: number, h: number): TBoardGeo {
-  const b = Math.max(4, Math.min((w - 14) / W, (h - 10) / (VIS + 1.6)));
+/** Room kept on both sides of the field for HOLD and NEXT, in blocks. */
+const SIDE = (HOLD_LEFT + 0.1) / SCALE;
+
+/** Largest 10x20 (+1.5 buffer headroom) field fitting a w x h box, with room beside it for HOLD and NEXT if `side`. */
+export function tboardGeo(w: number, h: number, side = false): TBoardGeo {
+  const b = Math.max(4, Math.min((w - 14) / (W + (side ? 2 * SIDE : 0)), (h - 10) / (VIS + 1.6)));
   return { b, x0: (w - W * b) / 2, y0: (h - VIS * b) / 2 + b * 0.65 };
 }
+
+/** Height a field with HOLD and NEXT beside it can use at a width, and the width it needs at a height. */
+export const tboardHeight = (w: number) => ((w - 14) / (W + 2 * SIDE)) * (VIS + 1.6) + 10;
+export const tboardWidth = (h: number) => ((h - 10) / (VIS + 1.6)) * (W + 2 * SIDE) + 14;
 
 /** Board cell under a point (rows 0..21 editable), or null. */
 export function tcellAt(g: TBoardGeo, px: number, py: number): [number, number] | null {
@@ -137,6 +147,35 @@ export interface TQueueHit {
   y: number;
   w: number;
   h: number;
+}
+
+/** HOLD at the field's upper left and NEXT at its upper right, placed and sized as on the VS page. The editor also outlines
+ * the later pieces, since each can be clicked. `touch`: a phone or tablet, with larger later pieces. */
+export function drawTetrisSides(
+  p: Ctx, g: TBoardGeo, holdPiece: number, canHold: boolean, queue: number[], editMode: boolean, holdEnabled: boolean, touch = false,
+): TQueueHit[] {
+  const c = g.b / SCALE, top = g.y0 - c;
+  const hits: TQueueHit[] = [];
+  if (holdEnabled) {
+    const box = drawTetrisHold(p, g.x0 - HOLD_LEFT * c, top, c, holdPiece, canHold || editMode);
+    if (editMode && holdPiece < 0) {
+      p.fillStyle = theme.MUTED;
+      p.font = font(Math.max(9, c * 0.26));
+      textIn(p, box, touch ? "tap" : "click", "center", "middle");
+    }
+    hits.push({ kind: "hold", index: 0, ...box });
+  }
+  if (!queue.length) return hits;
+  drawTetrisNext(p, g.x0 + W * g.b + NEXT_RIGHT * c, top, c, queue, editMode, touch).forEach((box, i) => {
+    if (editMode && i > 0) {
+      p.strokeStyle = "#232d3f";
+      p.lineWidth = 1;
+      roundRect(p, { x: box.x, y: box.y + c * 0.04, w: box.w, h: box.h - c * 0.08 }, c * 0.16);
+      p.stroke();
+    }
+    hits.push({ kind: "queue", index: i, ...box });
+  });
+  return hits;
 }
 
 /** Draws HOLD box + strictly LINEAR NEXT queue (single vertical column when tall, single horizontal strip when wide —

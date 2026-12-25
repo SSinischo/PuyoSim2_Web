@@ -1,11 +1,12 @@
 /** Canvas drawing for Puyo Lab: the field (live engine state or an edited board, classic or custom size)
- * and the next-pair queue. Built on the main app's field painter (ui/board.ts) so both look the same. */
+ * and the next-pair queue: beside the field as on the VS page (PC view), or in a panel of its own (phones). Built on the
+ * main app's field painter (ui/board.ts) so both look the same. */
 import { Player, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, DX } from "../puyo/engine";
 import * as core from "../puyo/core";
 import { W, H, VIS, Board } from "../puyo/rules";
 import {
   FieldPainter, popPreview, popPreviewGlow, garbageOffsets, dropOffsets, settleOffsets, drawPuyoPopup, drawResult, drawPair,
-  drawGarbageIndicator,
+  drawGarbageIndicator, drawNextQueue, nextQueueHeight, NEXT_PAIR_RIGHT, PairSlot,
 } from "../ui/board";
 import {
   CustomPuyoPlayer, customDropOffsets, customGarbageOffsets, customSettleOffsets, getHeightsDims, popPreviewDims,
@@ -23,11 +24,15 @@ export interface BoardGeo {
   h: number;
 }
 
-/** Largest field that fits a w x h box (vis + 1 rows: the hidden row on top of the visible ones). */
-export function boardGeo(w: number, h: number, cols = W, vis = VIS): BoardGeo {
-  const rows = vis + 1;
-  const c = Math.max(4, Math.min((w - 12) / cols, (h - 8) / rows));
-  return { c, x0: (w - cols * c) / 2, y0: (h - rows * c) / 2, cols, vis, h: rows };
+/** Room kept right of the field for the queue, in cells. */
+const SIDE = NEXT_PAIR_RIGHT + 1.3;
+
+/** Largest field that fits a w x h box (vis + 1 rows: the hidden row on top of the visible ones), with room beside it for
+ * the queue if `side`. */
+export function boardGeo(w: number, h: number, cols = W, vis = VIS, side = false): BoardGeo {
+  const rows = vis + 1, unitsW = cols + (side ? SIDE : 0);
+  const c = Math.max(4, Math.min((w - 12) / unitsW, (h - 8) / rows));
+  return { c, x0: (w - unitsW * c) / 2, y0: (h - rows * c) / 2, cols, vis, h: rows };
 }
 
 /** Field cell under a point, or null. Row `vis` is the hidden row. */
@@ -125,11 +130,13 @@ export function drawEditField(p: Ctx, g: BoardGeo, board: Board, preview: Int8Ar
   fp.cells(board, { preview, previewGlow: preview ? popPreviewGlow(frame) : 0 });
 }
 
-export interface QueueSlot {
-  k: number;
-  x: number; // top-left of the pair (2 cells tall, 1 wide)
-  y: number;
-  c: number;
+export type QueueSlot = PairSlot;
+
+/** The queue at the field's upper right, placed and sized as on the VS page; smaller only where a low board could not hold
+ * all its pairs. */
+export function drawSideQueue(p: Ctx, g: BoardGeo, pairs: [number, number][], nowFirst: boolean): QueueSlot[] {
+  const c = g.c * Math.min(1, g.vis / (nextQueueHeight(pairs.length) - 1));
+  return drawNextQueue(p, g.x0 + g.cols * g.c + NEXT_PAIR_RIGHT * c, g.y0 + g.c - c, c, pairs, 1, nowFirst);
 }
 
 /** The queue, laid out down or across the box, whichever gives bigger blobs. */

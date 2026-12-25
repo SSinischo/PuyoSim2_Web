@@ -332,35 +332,56 @@ export function drawTetrisPlayer(p: Ctx, x0: number, top: number, cell: number, 
   return fp;
 }
 
-export function drawTetrisSide(p: Ctx, nx: number, hx: number, top: number, cell: number, pl: TetrisPlayer) {
-  const c = cell, blk = c * 0.36;
-  const box = { x: nx - c * 0.15, y: top + c * 1.4, w: c * 1.9, h: c * 1.25 };
-  p.fillStyle = theme.INK2;
+/** Where HOLD and NEXT stand beside a field, in cells (a field is 6 wide): HOLD starts this far left of the field, NEXT
+ * this far right of it. */
+export const HOLD_LEFT = 2.35;
+export const NEXT_RIGHT = 0.6;
+/** How far HOLD's box reaches below the top of the field, in cells. */
+export const HOLD_BOTTOM = 1.65;
+
+function sideBox(p: Ctx, box: Rect, top: number, c: number, label: string, line: string, lineW: number, ink = theme.INK2) {
+  p.fillStyle = ink;
   p.font = font(c * 0.31, true);
-  textIn(p, { x: box.x, y: top + c * 0.9, w: box.w, h: c * 0.45 }, "NEXT", "center", "middle");
-  const q = pl.queue();
+  textIn(p, { x: box.x, y: top + c * 0.9, w: box.w, h: c * 0.45 }, label, "center", "middle");
   p.fillStyle = linear(p, box.x, box.y, box.x, box.y + box.h, [[0, "#171e2b"], [1, "#101520"]]);
-  p.strokeStyle = "#334159";
-  p.lineWidth = Math.max(1.4, c * 0.048);
+  p.strokeStyle = line;
+  p.lineWidth = lineW;
   roundRect(p, box, c * 0.22);
   p.fill();
   p.stroke();
-  q.forEach((piece, k) => {
-    if (k === 0) piecePreview(p, box.x + box.w / 2, box.y + box.h / 2, blk * 1.15, piece);
-    else piecePreview(p, box.x + box.w / 2, top + c * 3.35 + (k - 1) * c * 0.95, blk * 0.85, piece, 0.82);
+}
+
+/** NEXT, at the field's upper right: the next piece boxed, the later ones smaller below it. Used by the VS page and Tetris
+ * Lab. `now` marks the first piece as the one in play (the lab's editor); `roomy` draws the later ones larger and further
+ * apart, for small touch screens. Returns each piece's area. */
+export function drawTetrisNext(p: Ctx, nx: number, top: number, cell: number, queue: number[], now = false, roomy = false): Rect[] {
+  const c = cell, blk = c * 0.36;
+  const box = { x: nx - c * 0.15, y: top + c * 1.4, w: c * 1.9, h: c * 1.25 };
+  sideBox(p, box, top, c, now ? "NOW" : "NEXT", now ? theme.ACCENT : "#334159", Math.max(1.4, c * 0.048), now ? theme.ACCENT : theme.INK2);
+  const pitch = c * (roomy ? 1.2 : 0.95), size = blk * (roomy ? 1 : 0.85);
+  return queue.map((piece, k) => {
+    if (k === 0) {
+      piecePreview(p, box.x + box.w / 2, box.y + box.h / 2, blk * 1.15, piece);
+      return box;
+    }
+    const y = top + c * 3.35 + (k - 1) * pitch;
+    piecePreview(p, box.x + box.w / 2, y, size, piece, 0.82);
+    return { x: box.x, y: y - pitch / 2, w: box.w, h: pitch };
   });
+}
+
+/** HOLD, at the field's upper left; dimmed while the piece can't be swapped. Returns its box. */
+export function drawTetrisHold(p: Ctx, hx: number, top: number, cell: number, piece: number, usable: boolean): Rect {
+  const c = cell;
   const hb = { x: hx, y: top + c * 1.4, w: c * 1.9, h: c * 1.25 };
-  p.fillStyle = theme.INK2;
-  p.font = font(c * 0.31, true);
-  textIn(p, { x: hb.x, y: top + c * 0.9, w: hb.w, h: c * 0.45 }, "HOLD", "center", "middle");
-  p.fillStyle = linear(p, hb.x, hb.y, hb.x, hb.y + hb.h, [[0, "#171e2b"], [1, "#101520"]]);
-  p.strokeStyle = "#293448";
-  p.lineWidth = Math.max(1.1, c * 0.04);
-  roundRect(p, hb, c * 0.22);
-  p.fill();
-  p.stroke();
-  if (pl.hold_piece >= 0)
-    piecePreview(p, hb.x + hb.w / 2, hb.y + hb.h / 2, blk * 1.15, pl.hold_piece, pl.can_hold || pl.phase !== PH_FALL ? 1 : 0.4);
+  sideBox(p, hb, top, c, "HOLD", "#293448", Math.max(1.1, c * 0.04));
+  if (piece >= 0) piecePreview(p, hb.x + hb.w / 2, hb.y + hb.h / 2, c * 0.36 * 1.15, piece, usable ? 1 : 0.4);
+  return hb;
+}
+
+export function drawTetrisSide(p: Ctx, nx: number, hx: number, top: number, cell: number, pl: TetrisPlayer) {
+  drawTetrisNext(p, nx, top, cell, pl.queue());
+  drawTetrisHold(p, hx, top, cell, pl.hold_piece, pl.can_hold || pl.phase !== PH_FALL);
 }
 
 export function drawGauge(p: Ctx, x: number, top: number, cell: number, gauge: number, hRows = 12) {
