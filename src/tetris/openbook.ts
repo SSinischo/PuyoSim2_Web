@@ -126,11 +126,14 @@ interface Variant {
 }
 
 export class Stage {
+  private reach = 0n; // every cell some variant of the stage can hold
   constructor(
     public idx: number, public opener: string, public label: string, public fixed: bigint,
     public slots: [number, bigint][], public first: boolean, public mirrored: boolean,
     public spin: Map<number, number>, public variants: Variant[], public nxt: number[],
-  ) {}
+  ) {
+    for (const v of variants) for (const m of [v.exp, ...v.opt.values()]) this.reach |= m;
+  }
 
   get title(): string {
     const side = this.mirrored ? " (mirrored)" : "";
@@ -141,6 +144,7 @@ export class Stage {
 
   /** How the field fits this stage: [extra cells, placed slot ids, {slot id: mask now}] or null. */
   match(bm: bigint, maxExtra = 0): [number, number[], Map<number, bigint>] | null {
+    if (!maxExtra && bm & ~this.reach) return null;
     let best: [number, number[], Map<number, bigint>] | null = null;
     for (const { exp, req, opt } of this.variants) {
       if ((bm & exp) !== exp) continue;
@@ -399,6 +403,11 @@ export class Follow {
 
   get on() {
     return this.book !== null;
+  }
+
+  /** The opener it placed pieces of last, "" if none. */
+  get building(): string {
+    return this.book?.last?.[0] ?? "";
   }
 
   choose(o: TObs, useHold = true): BookPlan | null {

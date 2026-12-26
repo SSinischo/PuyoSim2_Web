@@ -292,6 +292,7 @@ export class Player {
         m.events.push([m.frame, this.idx, "all_clear", null]);
       }
     }
+    m.landAttacks();
     if (this.pending > 0 && !(this.chain > 0 && m.rules.fever_garbage)) {
       const n2 = Math.min(this.pending, m.rules.max_garbage_drop);
       this.pending -= n2;
@@ -369,6 +370,8 @@ export class Match {
   record_locks: boolean;
   max_frames = 0;
   players: AnyPlayer[];
+  /** Falling-block attacks on their way: [frame it lands, Puyo player, nuisance]. */
+  private transit: [number, number, number][] = [];
   private _mark = new Int8Array(W * H);
   private _fall = new Int8Array(W * H);
   private _info = new Int32Array(4);
@@ -480,6 +483,27 @@ export class Match {
     return this.rules.target_points / Math.max(1, this.targetPoints());
   }
 
+  /** Nuisance a falling-block opponent has charged in its gauge against Puyo player p (sent when its combo ends); 0
+   * against anyone else. */
+  storedAttack(p: AnyPlayer): number {
+    const opp = this.opponent(p);
+    if (opp === null || opp.kind !== "tetris" || p.kind === "tetris" || !opp.gauge) return 0;
+    return Math.trunc(gaugeNuisance(opp.gauge) * this.tetrisAttackMult());
+  }
+
+  /** Falling-block attacks on a Puyo player that have reached its tray become garbage that can fall (less whatever the
+   * Puyo player offset while they were on their way). */
+  landAttacks() {
+    this.transit = this.transit.filter(([due, idx, n]) => {
+      if (this.frame < due) return true;
+      const p = this.players[idx] as Player;
+      const d = Math.min(n, p.incoming);
+      p.incoming -= d;
+      p.pending += d;
+      return false;
+    });
+  }
+
   /** A falling-block piece locked: its attack offsets its own queued garbage, then goes to the opponent. */
   onTetrisLock(p: TetrisPlayer, lines: number, att: number, gauge: number) {
     const opp = this.opponent(p);
@@ -513,7 +537,9 @@ export class Match {
     if (send > 0) {
       const nuis = Math.trunc(gaugeNuisance(send) * this.tetrisAttackMult());
       p.sent += nuis;
-      opp.pending += nuis;
+      // on its way (it can be offset meanwhile) until it lands in the tray, as in Puyo Puyo Tetris 2
+      opp.incoming += nuis;
+      this.transit.push([this.frame + this.ttiming.attack_travel, opp.idx, nuis]);
       this.events.push([this.frame, p.idx, "attack", nuis]);
     }
   }
@@ -581,8 +607,7 @@ export class Match {
       o.opp_pending = opp.queued() * per;
       o.opp_score = opp.score;
       o.opp_room = Math.max(0, TVIS - mh - opp.queued()) * per;
-      const stored = opp.gauge ? Math.trunc(gaugeNuisance(opp.gauge) * this.tetrisAttackMult()) : 0;
-      o.incoming_final = o.pending + stored;
+      o.incoming_final = o.pending + this.storedAttack(p);
       return o;
     }
     o.opp_board = opp.board.slice();
@@ -624,6 +649,7 @@ export class Match {
   tick() {
     if (this.over) return;
     this.frame++;
+    this.landAttacks();
     for (const p of this.players) {
       if (!p.alive) continue;
       if (p.phase === PH_FALL) p.tickPiece();

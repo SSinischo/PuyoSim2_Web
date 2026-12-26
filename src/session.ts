@@ -1,7 +1,7 @@
 /** A running game without any drawing: the match, human input, AI controllers, hints, undo, pause/step,
  * untimed mode, the decision log and replay recording (port of chainbot/session.py). */
 import { Match, PH_FALL, PH_POP, PH_DROP, AnyPlayer, Player } from "./puyo/engine";
-import { findTrigger, Trigger } from "./ai/search";
+import { findTrigger, Trigger } from "./ai/trigger";
 import { AIController, AgentProxy, ThinkJob, Steer, TSteer } from "./ai/controller";
 import { resolveSpec, specGame } from "./ai/agents";
 import { Recorder } from "./replay";
@@ -271,6 +271,16 @@ export class GameSession {
       this.hintJob.cancel();
       this.hintJob = null;
     }
+  }
+
+  /** Change the difficulty of an AI player during the game, from its next piece on. */
+  setLevel(idx: number, spec: string) {
+    const agent = this.ctrl[idx]?.agent;
+    if (!agent) return;
+    agent.setConfig(resolveSpec(spec, this.kinds[idx]));
+    this.specs[idx] = spec;
+    this.names[idx] = agent.name;
+    this.recorder.data.players[idx].name = agent.name;
   }
 
   setHintSource(spec: string) {

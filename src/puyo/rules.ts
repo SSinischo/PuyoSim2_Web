@@ -25,8 +25,9 @@ export const CHAIN_POWER = Int32Array.from([
 export const COLOR_BONUS = Int32Array.from([0, 0, 3, 6, 12, 24]);
 export const GROUP_BONUS = Int32Array.from([0, 0, 0, 0, 0, 2, 3, 4, 5, 6, 7, 10]);
 
-// target points after margin time, one step every 16 s, as a fraction of 70
-export const MARGIN_STEPS = [52, 34, 25, 16, 12, 8, 6, 4, 3, 2, 1];
+// After margin time the target points shrink every 16 s, at most 14 times: to 3/4, 1/2, 3/8, 1/4, 3/16, 1/8... of what they
+// started at, rounded down (Puyo Nexus wiki "Margin time"; ne.jp/asahi/root/inoue "102a", table 14)
+export const MARGIN_STEPS = 14;
 export const MARGIN_STEP_SECONDS = 16;
 
 export function moveIndex(x: number, rot: number): number {
@@ -77,8 +78,9 @@ export function targetAt(r: Rules, frame: number): number {
   if (r.margin_time <= 0) return r.target_points;
   const t = Math.floor(frame / FPS) - r.margin_time;
   if (t < 0) return r.target_points;
-  const step = Math.min(MARGIN_STEPS.length - 1, Math.floor(t / MARGIN_STEP_SECONDS));
-  return Math.max(1, Math.floor((r.target_points * MARGIN_STEPS[step]) / 70));
+  const step = Math.min(MARGIN_STEPS, Math.floor(t / MARGIN_STEP_SECONDS) + 1);
+  const halvings = step >> 1;
+  return Math.max(1, step % 2 ? (r.target_points * 3) >> (halvings + 2) : r.target_points >> halvings);
 }
 
 // Frame data of Puyo Puyo Tsu (2P versus), from the Puyo Nexus wiki page "Puyo Puyo Tsu/Frame Data Tables".

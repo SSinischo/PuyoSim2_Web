@@ -1,10 +1,9 @@
 /** Thinking jobs on workers and input-level control of pieces (port of chainbot/ai/controller.py and
  * chainbot/tetris/steer.py). AIs never teleport pieces: a Steer presses left/right/rotate/down like a player,
  * re-planning against the real piece mechanics every time it acts. */
-import { AgentConfig, buildAgent } from "./agents";
-import type { Agent } from "./base";
-import { fallbackDecision } from "./base";
-import { fallbackTDecision } from "../tetris/search";
+import type { AgentConfig } from "./agents";
+import type { ThinkerIn, ThinkerOut } from "./thinker";
+import { fallback } from "./base";
 import type { Obs, AnyDecision, TMove, Game } from "../types";
 import type { Match, AnyPlayer } from "../puyo/engine";
 import { PH_FALL, planInputs, fits } from "../puyo/engine";
@@ -12,8 +11,9 @@ import { planPath } from "../tetris/engine";
 import * as pcore from "../puyo/core";
 import * as tc from "../tetris/core";
 import { MOVE_X, MOVE_ROT } from "../puyo/rules";
+import { randomSeed } from "../util/rng";
 
-/** The web build searches 2-3x slower than the desktop's compiled threads: allow a bit more thinking time. */
+/** The desktop app searches on several threads, the web version on one: allow it a bit more time. */
 export const WEB_THINK_SCALE = 1.5;
 
 let jobSeq = 0;
@@ -33,98 +33,110 @@ export class ThinkJob {
   }
 }
 
-/** An agent living in a worker. Name, pace and game come from a local copy built from the same config. */
+/** An AI living in a worker (or, where the browser cannot start one, in this page: thinker.ts). */
 export class AgentProxy {
-  name: string;
-  kind: string;
-  game: Game;
-  think_ms: number;
-  delay_frames: number;
-  fast_delay_frames: number;
-  private worker: Worker | null;
+  readonly game: Game;
+  readonly kind: string;
+  name = "";
+  think_ms = 0;
+  delay_frames = 0; // Tetris: reaction time before it moves a new piece
+  fast_delay_frames = 0; // ... to a placement it knew without searching
+  private worker: Worker | null = null;
+  private send: (m: ThinkerIn) => void = () => {};
+  private setup: ThinkerIn[] = []; // the messages that make the AI what it is
   private jobs = new Map<number, ThinkJob>();
-  private local: Agent | null = null;
+  private closed = false;
 
-  constructor(public cfg: AgentConfig, seed: number, opener?: string) {
-    const meta = buildAgent(cfg, seed);
-    this.name = meta.name;
-    this.kind = meta.kind;
-    this.game = meta.game;
-    this.think_ms = meta.think_ms;
-    this.delay_frames = meta.delay_frames || 0;
-    this.fast_delay_frames = meta.fast_delay_frames ?? this.delay_frames;
+  constructor(cfg: AgentConfig, seed: number, opener?: string) {
+    this.game = cfg.game;
+    this.kind = cfg.game === "tetris" ? "tsearch" : "search";
     try {
-      this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-      this.worker.onmessage = (ev) => this.onMessage(ev.data);
-      this.worker.onerror = () => this.failWorker();
-      this.worker.postMessage({ t: "init", cfg, seed, opener });
+      const w = (this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }));
+      w.onmessage = (ev) => this.onMessage(ev.data);
+      w.onerror = () => void this.thinkHere();
+      this.send = (m) => w.postMessage(m);
     } catch {
-      this.worker = null;
-      this.local = meta;
-      if (opener !== undefined && meta.set_opener) meta.set_opener(opener);
+      void this.thinkHere();
     }
+    this.become(cfg, { t: "init", cfg, seed, opener });
   }
 
-  private failWorker() {
+  private become(cfg: AgentConfig, m: ThinkerIn) {
+    const p = cfg.preset;
+    this.name = cfg.name;
+    this.think_ms = p.think_ms;
+    if ("delay" in p) {
+      this.delay_frames = p.delay;
+      this.fast_delay_frames = p.fast_delay >= 0 ? p.fast_delay : Math.max(2, Math.floor(p.delay / 3));
+    }
+    this.setup.push(m);
+    this.send(m);
+  }
+
+  /** The worker did not start: think in the page. */
+  private async thinkHere() {
+    this.worker?.terminate();
     this.worker = null;
-    for (const j of this.jobs.values()) this.finishFallback(j, "worker failed");
-    this.jobs.clear();
+    this.send = () => {};
+    try {
+      const { Thinker } = await import("./thinker");
+      const here = new Thinker((m) => this.onMessage(m));
+      this.send = (m) => here.handle(m);
+    } catch {
+      // not even that: any legal move, so that the game goes on
+      const error = "the AI could not be loaded: reload the page";
+      this.send = (m) => {
+        if (m.t === "think") this.onMessage({ job: m.job, d: fallback(m.obs, `fallback: ${error}`), done: true, error, elapsed: 0 });
+      };
+    }
+    if (this.closed) return;
+    for (const m of this.setup) this.send(m);
+    for (const j of this.jobs.values()) this.submit(j);
   }
 
-  private finishFallback(j: ThinkJob, why: string) {
-    j.error = why;
-    j.decision = j.decision || (j.obs.kind === "tetris" ? fallbackTDecision(j.obs, `fallback: ${why}`) : fallbackDecision(j.obs, `fallback: ${why}`));
-    j.done = true;
-  }
-
-  private onMessage(m: any) {
-    if (m.t !== "dec") return;
+  private onMessage(m: ThinkerOut) {
     const j = this.jobs.get(m.job);
     if (!j) return;
-    if (m.d) j.decision = m.d;
+    j.decision = m.d;
     j.elapsed = m.elapsed / 1000;
+    j.error = m.error;
     if (m.done) {
       j.done = true;
-      j.error = m.error || null;
       this.jobs.delete(m.job);
     }
   }
 
   setOpener(choice: string) {
-    if (this.worker) this.worker.postMessage({ t: "opener", choice });
-    else if (this.local?.set_opener) this.local.set_opener(choice);
+    const m: ThinkerIn = { t: "opener", choice };
+    this.setup.push(m);
+    this.send(m);
+  }
+
+  /** Another difficulty (or player) from the next job on; it goes on with the opener it is building. */
+  setConfig(cfg: AgentConfig) {
+    this.become(cfg, { t: "level", cfg, seed: randomSeed() });
   }
 
   think(obs: Obs, budgetMs: number, deep = false): ThinkJob {
     const j = new ThinkJob(this, obs, budgetMs * WEB_THINK_SCALE, deep);
-    if (this.worker) {
-      this.jobs.set(j.id, j);
-      this.worker.postMessage({ t: "think", job: j.id, obs, budget: j.budgetMs, deep });
-    } else {
-      // no workers: think synchronously within the budget
-      try {
-        const s = this.local!.start(obs, deep);
-        const t = performance.now() + j.budgetMs;
-        while (s.step() && performance.now() < t) {}
-        j.decision = s.best();
-        j.done = true;
-      } catch (e: any) {
-        this.finishFallback(j, String(e?.message || e));
-      }
-    }
+    this.jobs.set(j.id, j);
+    this.submit(j);
     return j;
   }
 
+  private submit(j: ThinkJob) {
+    this.send({ t: "think", job: j.id, obs: j.obs, budget: j.budgetMs, deep: j.deep });
+  }
+
   cancel(j: ThinkJob) {
-    if (this.worker && this.jobs.has(j.id)) {
-      this.worker.postMessage({ t: "cancel", job: j.id });
-      this.jobs.delete(j.id);
-    }
+    if (this.jobs.delete(j.id)) this.send({ t: "cancel", job: j.id });
   }
 
   close() {
+    this.closed = true;
     this.worker?.terminate();
     this.worker = null;
+    this.send = () => {};
     this.jobs.clear();
   }
 }
@@ -289,7 +301,7 @@ export class AIController {
       this.decision = null;
     }
     if (this.kind === "tetris" && p.kind === "tetris") {
-      let wait = this.agent.delay_frames || 0;
+      let wait = this.agent.delay_frames;
       const job = this.job;
       if (job && job.done && job.decision && (job.decision.extra || {}).fast) wait = Math.min(wait, this.agent.fast_delay_frames);
       wait += Math.trunc(m.ttiming.ai_delay);

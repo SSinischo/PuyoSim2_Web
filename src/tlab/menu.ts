@@ -349,7 +349,7 @@ export function openTLabMenu(app: TLabApp, onClose: () => void) {
   }
   styleSel.value = s.bot_style;
   styleSel.addEventListener("change", () => {
-    s.bot_style = styleSel.value as any;
+    s.bot_style = styleSel.value;
     app.settingsChanged("display");
   });
   row(bot, "Bot style", styleSel);

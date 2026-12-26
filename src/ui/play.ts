@@ -8,10 +8,11 @@ import {
   Settings, SPEEDS, UNTIMED_RATIOS, UNTIMED_POP_MODES, untimedRatioTag, PLAY_ACTIONS, HUMAN, NOBODY, GAMES, GAME_LABELS,
   seats, fixSeats, fallbackAi, defaults,
 } from "../settings";
-import { PRESETS, PRESET_ORDER } from "../ai/search";
-import { TPRESETS, TPRESET_ORDER, moveLabel, clearText } from "../tetris/search";
+import { SCALE } from "../ai/presets";
+import { TSCALE } from "../tetris/presets";
+import { moveLabel, clearText } from "../tetris/decision";
 import { PUYO_KIND, TETRIS_KIND, loadAll } from "../ai/personality";
-import { specGame } from "../ai/agents";
+import { specGame, splitLevel } from "../ai/agents";
 import * as obook from "../tetris/openbook";
 import { summary } from "../ai/base";
 import { playerRows } from "../gamestats";
@@ -19,14 +20,17 @@ import type { AnyDecision, Game, TObs } from "../types";
 import { theme, INTENT_COLOR, font, roundRect, textIn, rgba, linear, hexRgb, Rect } from "./draw";
 import { drawPlayer, drawNextQueue, drawGarbageIndicator, drawNameHeader, drawScoreFooter, planCells, NEXT_PAIR_RIGHT } from "./board";
 import { drawTetrisPlayer, drawTetrisSide, drawGauge, tplanCells, tetrisStatsLine, HOLD_LEFT, NEXT_RIGHT } from "./tboard";
-import { h, section, select, setOptions, setValue, optionValue, checkbox, setEnabled, escapeHtml, AutoCanvas, hasValue } from "./dom";
+import { h, section, select, setValue, optionValue, checkbox, setEnabled, escapeHtml, AutoCanvas } from "./dom";
+import { PlayerPicker, levelChoices } from "./picker";
 import { keyName, buildKeymap } from "./controls";
 
 const GAME_HELP = `<p><b>Player 1 / Player 2.</b> First choose what the seat plays, <b>Puyo</b> (the chain puzzle) or <b>Tetris</b>
-(falling blocks), then who plays it: you, any AI of that game, or None for a solo game. Puyo and Tetris players can play
-each other: Tetris attacks reach a Puyo field as nuisance and Puyo attacks reach a Tetris field as garbage lines. Only
-one seat can be human (there is one keyboard); if you pick a combination that cannot be played, the other seat changes
-and says so.</p>
+(falling blocks), then who plays it: you, any AI of that game, or None for a solo game. <b>Difficulty</b> sets how strong
+a search AI plays, from 1 to 10; it can be changed during a game and counts from the AI's next piece. Every step is about
+the same gain in strength, and the styles (Aggressive, T-spin...) have it too. Puyo and Tetris players can play each
+other: Tetris attacks reach a Puyo field as nuisance and Puyo attacks reach a Tetris field as garbage lines. Only one seat
+can be human (there is one keyboard); if you pick a combination that cannot be played, the other seat changes and says
+so.</p>
 <p>Keys (change them in Controls): A / D move, Left / Right rotate, S soft drop, W hard drop, Shift hold (falling blocks), Space plays the suggested move.</p>
 <p><b>Speed</b> scales the whole game. <b>Untimed</b> stops your pieces from falling on their own, so the game waits for
 you (it starts a new game). <b>Turn ratio</b> sets how many pieces the AI places per piece you place in untimed mode.
@@ -59,18 +63,11 @@ sent (lines against Tetris, nuisance against Puyo) and received.</p>
 <p><b>Puyo:</b> pairs placed and pairs per second; chains of two or more; the best and the average chain; all clears;
 nuisance sent and received; score.</p>`;
 
-/** [(spec, label)] for every AI of a game that can be a player or hint source. */
+/** [(spec, label)] for every AI of a game that can be a player or hint source; a spec ending in ":" still needs a
+ * difficulty (PlayerPicker adds it). */
 export function playerChoices(game: Game): [string, string][] {
-  if (game === "tetris") {
-    return [
-      ...TPRESET_ORDER.map((k) => [`tsearch:${k}`, `Tetris AI - ${TPRESETS[k].label}`] as [string, string]),
-      ...loadAll(TETRIS_KIND).map((p) => [`tcustom:${p.id}`, `Custom Tetris AI - ${p.name}`] as [string, string]),
-    ];
-  }
-  return [
-    ...PRESET_ORDER.map((k) => [`search:${k}`, `Search AI - ${PRESETS[k].label}`] as [string, string]),
-    ...loadAll(PUYO_KIND).map((p) => [`custom:${p.id}`, `Custom AI - ${p.name}`] as [string, string]),
-  ];
+  const [kind, name] = game === "tetris" ? [TETRIS_KIND, "Custom Tetris AI"] : [PUYO_KIND, "Custom AI"];
+  return [...levelChoices(game), ...loadAll(kind).map((p) => [`${kind.spec}:${p.id}`, `${name} - ${p.name}`] as [string, string])];
 }
 
 export function seatChoices(game: Game): [string, string][] {
@@ -100,13 +97,13 @@ export class PlayPage {
   private analysisHtml = "";
   private statsHtml = "";
   // widgets
-  p1!: HTMLSelectElement; p2!: HTMLSelectElement; g1!: HTMLSelectElement; g2!: HTMLSelectElement;
+  p1!: PlayerPicker; p2!: PlayerPicker; g1!: HTMLSelectElement; g2!: HTMLSelectElement;
   o1!: HTMLSelectElement; o2!: HTMLSelectElement; speed!: HTMLSelectElement; seatNote!: HTMLDivElement;
   untimed!: HTMLInputElement; untimedLab!: HTMLLabelElement; ratio!: HTMLSelectElement; ratioLab!: HTMLSpanElement;
   pop!: HTMLSelectElement; popLab!: HTMLSpanElement; btnNew!: HTMLButtonElement; btnPause!: HTMLButtonElement;
   btnStep!: HTMLButtonElement; btnUndo!: HTMLButtonElement; hints!: HTMLInputElement; hintsLab!: HTMLLabelElement;
   plan!: HTMLInputElement; planLab!: HTMLLabelElement; trigger!: HTMLInputElement; triggerLab!: HTMLLabelElement;
-  hintSrc!: HTMLSelectElement; btnHint!: HTMLButtonElement; analysis!: HTMLDivElement; stats!: HTMLDivElement;
+  hintSrc!: PlayerPicker; btnHint!: HTMLButtonElement; analysis!: HTMLDivElement; stats!: HTMLDivElement;
   detail!: HTMLSelectElement; logbox!: HTMLDivElement;
 
   constructor(public settings: Settings, public showControls: () => void) {
@@ -137,11 +134,9 @@ export class PlayPage {
     this.o1.onchange = () => this.onOpener(1);
     this.o2.onchange = () => this.onOpener(2);
     this.o1.dataset.tip = this.o2.dataset.tip = "Tetris opener for this seat (TKI, DT Cannon, PCO, MKO...). Bot's choice: the AI's own. For a human seat, the hints follow it.";
-    this.p1 = select([]);
-    this.p2 = select([]);
-    this.p1.onchange = () => this.onSeat(1);
-    this.p2.onchange = () => this.onSeat(2);
-    this.p1.dataset.tip = this.p2.dataset.tip = "Human (you), any AI of the seat's game, or None for a solo game. Only one seat can be human.";
+    [this.p1, this.p2] = ([1, 2] as const).map((seat) => new PlayerPicker(
+      "Human (you), any AI of the seat's game, or None for a solo game. Only one seat can be human.",
+      () => this.onSeat(seat), () => this.onLevel(seat)));
     this.seatNote = h("div", { class: "note", style: { gridColumn: "1 / -1", display: "none" } });
     this.speed = select(SPEEDS.map((v) => [v, `${v}x`] as [any, string]), s.d.speed, (v) => this.setOpt("speed", v));
     this.speed.dataset.tip = "Game speed (keys + and - change it while playing)";
@@ -164,8 +159,8 @@ export class PlayPage {
     this.btnStep = h("button", { onclick: () => this.doStep() }, "Step");
     this.btnUndo = h("button", { onclick: () => this.doUndo() }, "Undo");
     const grid = h("div", { class: "grid" },
-      h("span", {}, "Player 1"), h("div", { class: "row", style: { gridColumn: "2 / 4" } }, this.g1, this.o1), h("div", { style: { gridColumn: "1 / -1", display: "grid" } }, this.p1),
-      h("span", {}, "Player 2"), h("div", { class: "row", style: { gridColumn: "2 / 4" } }, this.g2, this.o2), h("div", { style: { gridColumn: "1 / -1", display: "grid" } }, this.p2),
+      h("span", {}, "Player 1"), h("div", { class: "row", style: { gridColumn: "2 / 4" } }, this.g1, this.o1), this.p1.el,
+      h("span", {}, "Player 2"), h("div", { class: "row", style: { gridColumn: "2 / 4" } }, this.g2, this.o2), this.p2.el,
       this.seatNote,
       h("span", {}, "Speed"), h("div", { style: { gridColumn: "2 / 4", display: "grid" } }, this.speed),
       h("div", { style: { gridColumn: "1 / -1" } }, this.untimedLab),
@@ -183,16 +178,16 @@ export class PlayPage {
     [this.planLab, this.plan] = checkbox("Plan preview", s.d.hint_plan, (v) => this.setOpt("hint_plan", v), "Also show the AI's planned follow-up placements, numbered");
     [this.triggerLab, this.trigger] = checkbox("Chain trigger view", s.d.trigger_view, (v) => this.setOpt("trigger_view", v),
       "Outline the chain that is ready to fire and the blobs it still needs.");
-    this.hintSrc = select([], undefined, (v) => {
-      (s.d as any)[this.hintKey()] = v;
+    const onHintSrc = () => {
+      s.d[this.hintKey()] = this.hintSrc.spec;
       s.save();
-      this.session?.setHintSource(v);
-    });
-    this.hintSrc.dataset.tip = "Which AI the hints come from";
+      this.session?.setHintSource(this.hintSrc.spec);
+    };
+    this.hintSrc = new PlayerPicker("Which AI the hints come from", onHintSrc, onHintSrc);
     this.btnHint = h("button", { onclick: () => this.doHint(), tip: "Place your piece where the hint shows" }, "Play suggestion");
     a.append(h("div", { class: "grid", style: { gridTemplateColumns: "auto 1fr" } },
       this.hintsLab, this.planLab, h("div", { style: { gridColumn: "1 / -1" } }, this.triggerLab),
-      h("span", {}, "Hints from"), this.hintSrc, h("div", { style: { gridColumn: "1 / -1", display: "grid" } }, this.btnHint)));
+      h("span", {}, "Hints from"), this.hintSrc.el, h("div", { style: { gridColumn: "1 / -1", display: "grid" } }, this.btnHint)));
 
     const an = section("Analysis", ANALYSIS_HELP, "What the analysis lines mean");
     this.analysis = h("div", { class: "analysis" });
@@ -210,8 +205,8 @@ export class PlayPage {
     this.detail.dataset.tip = "How much the log records (key L cycles through the levels)";
     this.logbox = h("div", { class: "log mono" });
     lg.append(this.detail, this.logbox);
-    for (const sel of [this.p1, this.p2, this.g1, this.g2, this.o1, this.o2, this.speed, this.ratio, this.pop, this.hintSrc, this.detail])
-      sel.addEventListener("change", () => this.view.focus());
+    for (const w of [this.p1.el, this.p2.el, this.hintSrc.el, this.g1, this.g2, this.o1, this.o2, this.speed, this.ratio, this.pop, this.detail])
+      w.addEventListener("change", () => this.view.focus());
     for (const b of [this.btnNew, this.btnPause, this.btnStep, this.btnUndo, this.btnHint]) b.addEventListener("mouseup", () => this.view.focus());
     return h("div", { class: "side" }, g, a, an, st, lg);
   }
@@ -231,16 +226,13 @@ export class PlayPage {
     const hkey = this.hintKey();
     const hgame = this.humanGame();
     const dd = defaults() as any;
-    for (const [sel, key, choices] of [[this.p1, "p1", seatChoices(s.game(1))], [this.p2, "p2", seatChoices(s.game(2))],
-      [this.hintSrc, hkey, playerChoices(hgame)]] as [HTMLSelectElement, string, [string, string][]][]) {
-      setOptions(sel, choices);
-      const cur = (s.d as any)[key];
-      if (!setValue(sel, cur)) {
-        const game = key === "p1" || key === "p2" ? s.game(Number(key[1])) : hgame;
-        const fb = hasValue(sel, dd[key]) ? dd[key] : fallbackAi(game);
-        setValue(sel, fb);
-        (s.d as any)[key] = fb;
-      }
+    for (const [picker, key, choices, game] of [[this.p1, "p1", seatChoices(s.game(1)), s.game(1)],
+      [this.p2, "p2", seatChoices(s.game(2)), s.game(2)],
+      [this.hintSrc, hkey, playerChoices(hgame), hgame]] as [PlayerPicker, string, [string, string][], Game][]) {
+      picker.setChoices(choices);
+      if (picker.show((s.d as any)[key])) continue;
+      if (!picker.show(dd[key])) picker.show(fallbackAi(game));
+      (s.d as any)[key] = picker.spec;
     }
   }
 
@@ -248,13 +240,13 @@ export class PlayPage {
     const s = this.settings;
     setValue(this.o1, s.opener(1)) || (this.o1.selectedIndex = 0);
     setValue(this.o2, s.opener(2)) || (this.o2.selectedIndex = 0);
-    setValue(this.p1, s.d.p1);
-    setValue(this.p2, s.d.p2);
+    this.p1.show(s.d.p1);
+    this.p2.show(s.d.p2);
     setValue(this.g1, s.game(1));
     setValue(this.g2, s.game(2));
     setValue(this.speed, s.d.speed);
     setValue(this.detail, s.d.log_detail);
-    setValue(this.hintSrc, (s.d as any)[this.hintKey()]);
+    this.hintSrc.show(s.d[this.hintKey()]);
     setValue(this.ratio, Number(s.d.untimed_ai_moves)) || setValue(this.ratio, 1.0);
     setValue(this.pop, s.d.untimed_pop_moves) || (this.pop.selectedIndex = 0);
     this.untimed.checked = s.d.untimed;
@@ -269,7 +261,7 @@ export class PlayPage {
     const st = seats(s.d.p1, s.d.p2);
     const human = st.includes(HUMAN);
     const hasAiOpp = human && st.length === 2;
-    for (const w of [this.hintSrc, this.btnHint, this.btnUndo]) setEnabled(w, human);
+    for (const w of [this.hintSrc.el, this.btnHint, this.btnUndo]) setEnabled(w, human);
     setEnabled(this.untimedLab, human);
     const ratioOn = hasAiOpp && s.d.untimed;
     setEnabled(this.ratio, ratioOn);
@@ -291,28 +283,32 @@ export class PlayPage {
 
   onSeat(seat: number) {
     const s = this.settings;
-    const want = optionValue(seat === 1 ? this.p1 : this.p2);
+    const want = (seat === 1 ? this.p1 : this.p2).spec;
     const oldOther = seat === 1 ? s.d.p2 : s.d.p1;
     const [p1, p2] = fixSeats(seat === 1 ? want : s.d.p1, seat === 2 ? want : s.d.p2, seat);
     s.d.p1 = p1;
     s.d.p2 = p2;
     s.save();
-    const otherSel = seat === 1 ? this.p2 : this.p1;
-    const newOther = seat === 1 ? p2 : p1;
-    let note = "";
-    if (newOther !== oldOther) {
-      this.reloadChoices();
-      setValue(otherSel, newOther);
-      const label = otherSel.options[otherSel.selectedIndex]?.text || newOther;
-      note = `Player ${3 - seat} changed to ${label}: ${want === HUMAN ? "only one seat can be human (one keyboard)" : "a game needs a player"}.`;
-    }
-    this.seatNote.textContent = note;
-    this.seatNote.style.display = note ? "" : "none";
     this.reloadChoices();
     this.loadFromSettings();
+    const changed = (seat === 1 ? p2 : p1) !== oldOther;
+    const why = want === HUMAN ? "only one seat can be human (one keyboard)" : "a game needs a player";
+    this.seatNote.textContent = changed ? `Player ${3 - seat} changed to ${(seat === 1 ? this.p2 : this.p1).label}: ${why}.` : "";
+    this.seatNote.style.display = changed ? "" : "none";
     this.newGame();
   }
 
+  /** A seat's difficulty changed: the game goes on, and the AI plays at it from its next piece. */
+  onLevel(seat: 1 | 2) {
+    const spec = this[`p${seat}`].spec;
+    this.settings.d[`p${seat}`] = spec;
+    this.settings.save();
+    const s = this.session;
+    if (s && s.seatNo.includes(seat)) s.setLevel(s.seatNo.indexOf(seat), spec);
+  }
+
+  /** A seat's game changed: its player list changes to that game's (an AI keeps its difficulty, and its style where the
+   * other game's AI has it). */
   onGame(seat: number) {
     const s = this.settings;
     const game = optionValue(seat === 1 ? this.g1 : this.g2) as Game;
@@ -320,8 +316,10 @@ export class PlayPage {
     (s.d as any)[`p${seat}_game`] = game;
     const cur = (s.d as any)[`p${seat}`];
     if (cur !== HUMAN && cur !== NOBODY && specGame(cur) !== game) {
+      const [kind, scale] = game === "tetris" ? ["tsearch", TSCALE] : ["search", SCALE];
       const arg = cur.split(":").slice(1).join(":");
-      (s.d as any)[`p${seat}`] = game === "tetris" ? (arg in TPRESETS ? `tsearch:${arg}` : fallbackAi(game)) : arg in PRESETS ? `search:${arg}` : fallbackAi(game);
+      const level = splitLevel(cur)?.[1];
+      (s.d as any)[`p${seat}`] = scale.find(arg) ? `${kind}:${arg}` : level ? `${kind}:${level}` : fallbackAi(game);
     }
     s.save();
     this.reloadChoices();

@@ -176,6 +176,9 @@ export interface TetrisTiming {
   arr: number;
   ai_input_interval: number;
   ai_delay: number;
+  /** Frames an attack on a Puyo player is on its way before it can fall (PPT2 replay: it reaches the tray 20 frames at
+   * 30 fps after the send, and a pair placed meanwhile drops none of it). */
+  attack_travel: number;
   model: string;
 }
 
@@ -192,6 +195,7 @@ export function defaultTetrisTiming(): TetrisTiming {
     arr: 2,
     ai_input_interval: 2,
     ai_delay: 0,
+    attack_travel: 40,
     model: TETRIS_TIMING_MODEL,
   };
 }

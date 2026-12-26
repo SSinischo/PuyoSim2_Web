@@ -1,8 +1,12 @@
-/** The Puyo search AI: exact simulation of the visible pairs, beam search over sampled futures and a decision
- * layer that chooses between building, firing, countering, killing and surviving (port of chainbot/ai/search.py). */
-import { getHeights, countBlobs, groupSizeAt } from "../puyo/core";
+/** The Puyo search AI: exact simulation of the visible pairs, beam search over sampled futures and a decision layer that
+ * chooses between building, firing, countering, killing and surviving (port of chainbot/ai/search.py; the options for
+ * single-player practice are the web version's own). The searches run in the kernel (kernel.ts). */
+import { getHeights, countBlobs, gravity, place, resolve } from "../puyo/core";
 import { W, H, MOVE_X, MOVE_ROT, defaultTiming, linkFrames as tLinkFrames, moveFrames as tMoveFrames, defaultRules, Board } from "../puyo/rules";
-import * as sc from "./searchCore";
+import { PuyoKernel, BeamOut, RootResult, MAX_DEPTH } from "./kernel";
+import { Preset, RULES, VS_PUYO, VS_TETRIS, VS_TETRIS_PRESET, VS_TETRIS_TUNED, W_ALL_CLEAR, W_FAT_LINKS, W_FIRST_UNSEEN,
+  W_FUTURE_FIRE, W_LOG_ABOVE, W_OPENER, W_OPENER_END, W_OPENER_ID, presetWeights } from "./presets";
+import { roundEven, thisMove } from "./levels";
 import { detectForms, OPENER_NAMES } from "./forms";
 import { Agent, Session, fallbackDecision } from "./base";
 import type { Decision, PuyoObs } from "../types";
@@ -10,905 +14,714 @@ import { makeDecision } from "../types";
 import { Rng } from "../util/rng";
 
 const ALL_CLEAR_POINTS = 2100;
+/** Value of a line that the incoming garbage buries: far below any real field, but finite, so that averaging over sampled
+ * futures says how often a move dies. (The kernel's own constant.) */
+const DEAD_VAL = -60000;
+// The match's pace decides how many pairs the opponent places while a chain resolves or before garbage lands; these
+// defaults serve observations without it
 const LINK_FRAMES = tLinkFrames(defaultTiming());
 const MOVE_FRAMES = tMoveFrames(defaultTiming());
-const FIRST_STRIKE_MARGIN = 30;
-const CROWD_SLACK = 8;
-const RESPONSE_DEPTH = 12;
-const WAIT_GAIN = 1.0;
-const TETRIS_PIECE_FRAMES = 32;
-const TETRIS_ATTACK_PER_PIECE = 0.55;
-const NUISANCE_PER_LINE = 4;
-const VS_TETRIS_WEIGHTS: Record<number, number> = { 4: 4.0, 5: 3000.0, 6: 60.0, 7: 40.0, 8: 0.0, 9: 30.0 };
-const VS_TETRIS_PRESET: Partial<Preset> = { garbage_sim: true, absorb_rows: 2, fire_score: 4500, crowd: 50, grow_ratio: 1.2, followup: true };
 const MAX_DROP = defaultRules().max_garbage_drop;
 
+/** [frames per chain link, frames per placement] of the match an observation comes from. */
 function pace(o: PuyoObs): [number, number] {
   return [Math.trunc(o.link_frames || LINK_FRAMES), Math.trunc(o.move_frames || MOVE_FRAMES)];
 }
 
-function resolveTurns(o: PuyoObs, chain: number, wait = 0): number {
+/** Placements the opponent makes before a chain fired now has resolved and its garbage could fall: the one it is fired
+ * on, plus those during its links. */
+function resolveTurns(o: PuyoObs, chain: number): number {
   const [link, move] = pace(o);
-  return Math.trunc(wait + 1 + Math.floor((Math.trunc(chain) * link) / move));
+  return 1 + Math.floor((chain * link) / move);
 }
 
-export interface Preset {
-  key: string;
-  label: string;
-  about: string;
-  lookahead: number;
-  width: number;
-  depth: number;
-  futures: number;
-  think_ms: number;
-  fire_score: number;
-  grow_ratio: number;
-  harass: number;
-  noise: number;
-  blunder: number;
-  variety: number;
-  counter: boolean;
-  kill: boolean;
-  crowd: number;
-  verify: boolean;
-  resp_width: number;
-  resp_samples: number;
-  garbage_sim: boolean;
-  all_clear_value: number;
-  absorb_rows: number;
-  followup: boolean;
-  crush_moves: number;
-  crush_garbage: number;
-  ac_caution: number;
-  harass_min: number;
-  harass_max_chain: number;
-  openers: string[];
-  opener_value: number;
-  tetris_defence: boolean;
-  risk_aversion: number;
-  nn_bot: string;
-  nn_weight: number;
-  cheat: boolean;
-  /** Never fire by choice: build (without popping) as long as some building move survives; fire only when every
-   * building move tops out. For single-player practice, where nothing else matters. */
-  build_only: boolean;
-  /** With build_only: fire the main chain (2+ links) once it is worth more than this fraction of what any building
-   * move is expected to keep (averaged over sampled futures, a future that tops out keeping nothing). 0 = off. */
-  keep_fire: number;
-  /** With build_only: fire the current main chain (2+ links, most of the board's potential) as soon as a placement pops
-   * it, now or with the pairs in view, instead of extending it. */
-  fire_asap: boolean;
-  /** Keep sampling futures until the session is dropped (thinking continuously), instead of stopping at a count. */
-  endless: boolean;
+/** A field as it stands once its running chain is over. An observation shows the opponent's in the middle of it, with
+ * groups about to pop and blobs in the air, while the garbage it makes is already in incoming_final. */
+function afterChain(board: Board): Board {
+  const b = board.slice();
+  const fall = new Int8Array(W * H);
+  gravity(b, fall);
+  resolve(b, new Int8Array(W * H), fall, new Int32Array(4), 0);
+  return b;
 }
 
-export function makePreset(o: Partial<Preset> & { key: string; label: string }): Preset {
-  return {
-    about: "", lookahead: 3, width: 16, depth: 5, futures: 2, think_ms: 120, fire_score: 0, grow_ratio: 1.15, harass: 0,
-    noise: 0, blunder: 0, variety: 0, counter: true, kill: true, crowd: 56, verify: false, resp_width: 20,
-    resp_samples: 3, garbage_sim: false, all_clear_value: 0, absorb_rows: 0, followup: false, crush_moves: 0,
-    crush_garbage: 12, ac_caution: 0, harass_min: 6, harass_max_chain: 3, openers: [], opener_value: 150,
-    tetris_defence: false, risk_aversion: 0, nn_bot: "", nn_weight: 0, cheat: false, build_only: false, keep_fire: 0, fire_asap: false, endless: false, ...o,
-  };
+/** Garbage falling after each of the next placements: what is ready falls after the next one (at most maxDrop per
+ * placement); the rest becomes ready when the opponent's chain ends, etaFrames from now, and falls after the placement
+ * that follows. */
+export function garbageSchedule(ready: number, incoming: number, etaFrames: number, moveFrames: number, maxDrop: number): Int32Array {
+  const g = new Int32Array(MAX_DEPTH);
+  ready = Math.max(0, Math.trunc(ready));
+  let rest = Math.max(0, Math.trunc(incoming) - ready);
+  const land = rest > 0 ? Math.floor(Math.trunc(etaFrames) / Math.max(1, Math.trunc(moveFrames))) : 0;
+  for (let d = 0; d < MAX_DEPTH; d++) {
+    if (d >= land && rest > 0) {
+      ready += rest;
+      rest = 0;
+    }
+    g[d] = Math.min(ready, maxDrop);
+    ready -= g[d];
+  }
+  return g;
 }
 
-export const PRESETS: Record<string, Preset> = Object.fromEntries([
-  makePreset({ key: "beginner", label: "Beginner", about: "Looks one pair ahead, pops whatever it can, makes mistakes.",
-    lookahead: 1, width: 4, depth: 1, futures: 0, think_ms: 30, fire_score: 40, noise: 500, blunder: 0.12, counter: false,
-    kill: false, crowd: 44 }),
-  makePreset({ key: "easy", label: "Easy", about: "Two pairs ahead, fires small chains early.", lookahead: 2, width: 8,
-    depth: 2, futures: 0, think_ms: 50, fire_score: 900, noise: 150, blunder: 0.04, kill: false, crowd: 50 }),
-  makePreset({ key: "normal", label: "Normal", about: "Sees all three pairs and waits for its moment, but searches shallowly and slips.",
-    lookahead: 3, width: 6, depth: 3, futures: 0, think_ms: 80, noise: 600, blunder: 0.08, crowd: 46, verify: true,
-    resp_width: 8, resp_samples: 2, garbage_sim: true, tetris_defence: true }),
-  makePreset({ key: "hard", label: "Hard", about: "Strong's judgement with a small, quick search.", lookahead: 3, width: 16,
-    depth: 6, futures: 3, think_ms: 120, grow_ratio: 1.1, crowd: 60, verify: true, noise: 120, resp_width: 10,
-    resp_samples: 2, garbage_sim: true, tetris_defence: true }),
-  makePreset({ key: "strong", label: "Strong", about: "Deep search over many futures; builds big and fires on judgement.",
-    lookahead: 3, width: 64, depth: 9, futures: 12, think_ms: 500, grow_ratio: 1.08, crowd: 64, verify: true,
-    garbage_sim: true, tetris_defence: true }),
-  makePreset({ key: "aggressive", label: "Aggressive", about: "Strong search that harasses with quick small chains.",
-    lookahead: 3, width: 48, depth: 8, futures: 10, think_ms: 400, fire_score: 9000, harass: 0.8, grow_ratio: 1.25,
-    crowd: 52, verify: true, garbage_sim: true, tetris_defence: true }),
-  makePreset({ key: "builder", label: "Chain builder", about: "Patient: maximises the main chain and fires only when it must.",
-    lookahead: 3, width: 72, depth: 10, futures: 12, think_ms: 600, grow_ratio: 1.04, crowd: 68, verify: true,
-    garbage_sim: true, tetris_defence: true }),
-  makePreset({ key: "max", label: "Maximum", about: "Widest and deepest search; slow.", lookahead: 3, width: 112,
-    depth: 10, futures: 10, think_ms: 900, grow_ratio: 1.08, crowd: 64, verify: true, garbage_sim: true,
-    tetris_defence: true }),
-  makePreset({ key: "openers", label: "Opener master", about: "Strong's search that opens with a different named form every game: GTR family, Yayoi, Meri, Fron, LLR, Kamaitachi, Kanto and more.",
-    lookahead: 3, width: 48, depth: 8, futures: 8, think_ms: 300, grow_ratio: 1.08, crowd: 64, verify: true,
-    garbage_sim: true, tetris_defence: true, openers: [...OPENER_NAMES] }),
-  makePreset({ key: "cheater", label: "Cheater", about: "Peeks 12 pairs ahead in the real queue (and the opponent's queue) for exact chain planning with no guesswork.",
-    lookahead: 12, width: 128, depth: 12, futures: 0, think_ms: 900, grow_ratio: 1.04, crowd: 64, verify: true,
-    resp_width: 32, resp_samples: 1, garbage_sim: true, tetris_defence: true, cheat: true }),
-].map((p) => [p.key, p]));
+/** A chain that can be fired: move, points, links, placements to wait. */
+type Opt = [m: number, score: number, chain: number, depth: number];
 
-/** Single-player presets used by the mobile sim (not listed among the opponents). */
-export const SIM_PRESETS: Record<string, Preset> = {
-  solo: makePreset({
-    ...PRESETS.max, key: "solo", label: "Maximum, solo builder",
-    about: "Maximum's search that keeps building as long as the chain can grow and thinks until you move; fires once "
-      + "building would cost the chain more than it adds.",
-    build_only: true, keep_fire: 0.9, endless: true,
-  }),
-  solo_asap: makePreset({
-    ...PRESETS.max, key: "solo_asap", label: "Maximum, solo, fires at once",
-    about: "Maximum's search that thinks until you move and fires its current chain as soon as it can.",
-    build_only: true, keep_fire: 0.9, fire_asap: true, endless: true,
-  }),
-};
+const flat = (pairs: [number, number][]) => Int8Array.from(pairs.flat());
+const points = (v: number) => Math.trunc(v).toLocaleString("en-US");
+
+/** The first element with the largest key (keys are compared entry by entry). */
+function maxBy<T>(xs: T[], key: (t: T) => number[]): T {
+  let best = xs[0];
+  let bk = key(best);
+  for (const x of xs) {
+    const k = key(x);
+    const i = k.findIndex((v, j) => v !== bk[j]);
+    if (i >= 0 && k[i] > bk[i]) [best, bk] = [x, k];
+  }
+  return best;
+}
 
 /** build_only + keep_fire: a chain of this many links is protected, and a move must keep this share of its score. */
 const KEEP_MIN_CHAIN = 4;
 const KEEP_RATIO = 0.85;
-
-/** How many futures an endless session samples at most (memory bound, about half an hour of thinking). */
-const ENDLESS_FUTURES = 20000;
-export const PRESET_ORDER = ["beginner", "easy", "normal", "hard", "strong", "aggressive", "builder", "openers", "max", "cheater"];
-
-export interface Trigger {
-  score: number;
-  chain: number;
-  need: number;
-  x: number;
-  color: number;
-  cells: [number, number][];
-  outs: number;
-  pair_types: number;
-}
-
-/** The group that would start the biggest chain, or null. */
-export function findTrigger(board: Board, colors = 4, maxExtra = 3): Trigger | null {
-  const s = new sc.Scratch();
-  const b = board.slice();
-  getHeights(b, s.hs);
-  const pot = new Int32Array(sc.N_POT);
-  sc.potential(b, s.hs, colors, maxExtra, s, pot);
-  const [score, chain, need, x, col] = [pot[0], pot[1], pot[2], pot[3], pot[4]];
-  if (score <= 0) return null;
-  const h = s.hs[x];
-  for (let k = 0; k < need; k++) b[x * H + h + k] = col;
-  const n = groupSizeAt(b, x, h, s.grp);
-  const cells: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const cx = s.grp[i] >> 4, cy = s.grp[i] & 15;
-    if (!(cx === x && cy >= h)) cells.push([cx, cy]);
-  }
-  const ps = new Int32Array(36);
-  const pcn = new Int32Array(36);
-  sc.pairFires(board, colors, ps, pcn);
-  let outs = 0;
-  for (let a = 1; a <= colors; a++) for (let c = a; c <= colors; c++) if (ps[a * 6 + c] >= 0.7 * score) outs += a === c ? 1 : 2;
-  return { score, chain, need, x, color: col, cells, outs, pair_types: colors * colors };
-}
-
-type Opt = [number, number, number, number]; // move, score, chain, depth
-
-function pairsArray(pairs: [number, number][]): Int8Array {
-  const a = new Int8Array(pairs.length * 2);
-  pairs.forEach(([x, y], i) => {
-    a[2 * i] = x;
-    a[2 * i + 1] = y;
-  });
-  return a;
-}
-
-const argmaxBy = <T,>(xs: T[], key: (t: T) => number | number[]): T => {
-  let best = xs[0];
-  let bk = key(best);
-  for (let i = 1; i < xs.length; i++) {
-    const k = key(xs[i]);
-    if (cmpKey(k, bk) > 0) {
-      best = xs[i];
-      bk = k;
-    }
-  }
-  return best;
-};
-const argminBy = <T,>(xs: T[], key: (t: T) => number | number[]): T => {
-  let best = xs[0];
-  let bk = key(best);
-  for (let i = 1; i < xs.length; i++) {
-    const k = key(xs[i]);
-    if (cmpKey(k, bk) < 0) {
-      best = xs[i];
-      bk = k;
-    }
-  }
-  return best;
-};
-function cmpKey(a: number | number[], b: number | number[]): number {
-  if (typeof a === "number") return a - (b as number);
-  const bb = b as number[];
-  for (let i = 0; i < a.length; i++) if (a[i] !== bb[i]) return a[i] - bb[i];
-  return 0;
-}
-
-const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+/** How many futures an endless session samples at most (about 20 minutes of thinking, for a page left open). */
+const ENDLESS_FUTURES = 200000;
 
 export class SearchSession implements Session {
   p: Preset;
-  o: PuyoObs;
-  rng: Rng;
-  wts: Float64Array;
-  maxFutures: number;
-  stage = 0;
-  strata: number[] | null = null;
-  resp = new Map<number, number>();
-  front: sc.Frontier | null = null;
-  frontOk = false;
-  futBm = new sc.BeamOut();
-  nFut = 0;
-  futSum = new Float64Array(22);
-  futPot = new Float64Array(22);
-  futChain = new Float64Array(22);
-  futAdj = new Float64Array(22);
-  futFire = new Float64Array(22);
-  futVals: Float64Array[] = [];
-  futFires: Float64Array[] = [];
-  futDead = new Float64Array(22);
-  futDeadAll = new Float64Array(22); // futures in which the move tops out
-  futKeep = new Float64Array(22); // chain value the move still holds at the end of each future (0 when it tops out)
+  private rng: Rng;
+  private wts: Float64Array;
+  private board: Board;
+  private vsTetris: boolean;
+  private maxFutures: number;
+  private noise = new Float64Array(22);
+  private blunder: boolean;
+  private poke: number; // one roll per placement: harass or not
+  private looked = false;
+  private bestD: Decision | null = null;
+  // what the visible pairs say
+  private la = 1; // pairs this AI knows for certain
+  private depth = 1; // placements a sampled future is searched to
+  private deadline = 0; // moves left before the garbage on its way lands (0 = none)
+  private pairs!: Int8Array;
+  private root!: RootResult;
+  private hs = new Int32Array(W);
+  private curPot!: Int32Array;
+  private count = 0;
+  private gdrop: Int32Array | null = null;
+  private stored = 0; // garbage a Tetris player has not sent yet
+  private vis!: BeamOut;
+  private visUrgent: BeamOut | null = null;
+  private frontOk = false;
+  private oppNeed = 999;
+  private oppCounter = 0;
+  private oppPot = 0;
+  private oppAfter: Board | null = null;
+  private resp = new Map<number, number>();
+  // the first pair nobody can see yet, per first move: expected points of the best chain it fires, links of the biggest
+  // one and the share of pairs that fire (most of) it
+  private xOk = false;
+  private xFire = new Float64Array(22);
+  private xChain = new Int32Array(22);
+  private xOuts = new Float64Array(22);
+  // sums over the sampled futures, per first move
+  private nFut = 0;
+  private strata: number[] | null = null;
+  private futSum = new Float64Array(22);
+  private futPot = new Float64Array(22);
+  private futChain = new Float64Array(22);
+  private futAdj = new Float64Array(22);
+  private futFire = new Float64Array(22);
+  private futCnt = new Float64Array(22);
+  private futVals: Float64Array[] = []; // every future's, for risk_aversion
+  private futFires: Float64Array[] = [];
+  private futDead = new Float64Array(22); // build_only: futures in which the move tops out
+  private futKeep = new Float64Array(22); // ... and the chain it still holds at the end of the others
 
-  futCnt = new Float64Array(22);
-  deadline = 0;
-  noise: Float64Array;
-  blunder: boolean;
-  bestD: Decision | null = null;
-  board: Board;
-  la = 1;
-  pairs: Int8Array = new Int8Array(0);
-  root!: sc.RootResult;
-  hs = new Int32Array(W);
-  curPot: [number, number, number] = [0, 0, 0];
-  count = 0;
-  gdrop: Int32Array | null = null;
-  vis = new sc.BeamOut();
-  visUrgent: sc.BeamOut | null = null;
-  xFire = new Float64Array(22);
-  xBest = new Float64Array(22);
-  xChain = new Int32Array(22);
-  xOuts = new Float64Array(22);
-  xOk = false;
-  oppNeed = 999;
-  oppCounter = 0;
-  oppPot: [number, number] = [0, 0];
-  scratch = new sc.Scratch();
-
-  constructor(public ai: SearchAI, obs: PuyoObs, deep = false) {
-    this.p = ai.preset;
-    this.o = obs;
+  constructor(public ai: SearchAI, public o: PuyoObs, deep = false) {
     this.rng = ai.rng;
+    this.p = thisMove(ai.preset, this.rng);
     this.wts = ai.weights;
-    if (this.p.tetris_defence && obs.opp_kind === "tetris") {
+    this.board = o.board.slice();
+    this.vsTetris = o.opp_kind === "tetris";
+    if (this.p.tetris_defence && this.vsTetris) {
       this.p = { ...this.p, ...VS_TETRIS_PRESET };
-      const base = sc.defaultWeights();
-      this.wts = this.wts.slice();
-      for (const [i, v] of Object.entries(VS_TETRIS_WEIGHTS)) if (this.wts[+i] === base[+i]) this.wts[+i] = v;
-    }
+      this.judgeBy(VS_TETRIS_TUNED, VS_TETRIS);
+    } else if (!(this.vsTetris || o.solo || o.score_battle)) this.judgeBy(VS_PUYO);
     this.maxFutures = this.p.depth > this.p.lookahead ? this.p.futures * (deep ? 4 : 1) : 0;
-    if (deep && this.p.futures === 0) this.maxFutures = 0;
     if (this.p.endless && this.maxFutures > 0) this.maxFutures = ENDLESS_FUTURES;
-    this.noise = new Float64Array(22);
     if (this.p.noise > 0) for (let i = 0; i < 22; i++) this.noise[i] = this.rng.normal(0, this.p.noise);
     this.blunder = this.p.blunder > 0 && this.rng.random() < this.p.blunder;
-    this.board = obs.board.slice();
+    this.poke = this.p.harass > 0 ? this.rng.random() : 1;
+  }
+
+  /** The evaluation weights for this opponent, except where a personality has its own. */
+  private judgeBy(tuned: Record<string, number>, everyLevel: Record<string, number> = {}) {
+    const start = presetWeights(this.p);
+    const want = presetWeights(this.p, tuned);
+    for (const [i, v] of Object.entries(everyLevel)) want[+i] = v;
+    this.wts = this.wts.map((v, i) => (v === start[i] ? want[i] : v));
   }
 
   step(): boolean {
-    if (this.stage === 0) {
-      this.rootStage();
-      this.stage = 1;
-      this.bestD = this.decide();
-      return this.nFut < this.maxFutures;
+    if (!this.looked) {
+      this.look();
+      this.looked = true;
+      this.bestD = null;
+    } else if (this.nFut < this.maxFutures) {
+      this.future();
+      this.bestD = null; // best() decides from everything searched so far
     }
-    if (this.nFut >= this.maxFutures) return false;
-    this.future();
-    this.bestD = this.decide();
     return this.nFut < this.maxFutures;
   }
 
-  best(): Decision | null {
-    if (this.bestD === null) this.step();
-    const d = this.bestD;
-    const op = this.ai.opener;
-    if (d !== null && op && countBlobs(this.board) < Math.trunc(this.wts[28]) && !d.note.includes("opener"))
-      d.note = `opener: ${op}` + (d.note ? `; ${d.note}` : "");
-    return d;
+  best(): Decision {
+    if (!this.looked) this.step();
+    if (this.bestD === null) {
+      const d = (this.bestD = this.decide());
+      const op = this.ai.opener;
+      if (op && countBlobs(this.board) < Math.trunc(this.wts[W_OPENER_END]) && !d.note.includes("opener"))
+        d.note = `opener: ${op}` + (d.note ? `; ${d.note}` : "");
+    }
+    return this.bestD;
   }
 
-  private fdepth(): number {
-    let depth = Math.min(this.p.depth, sc.MAX_DEPTH);
-    if (this.deadline) depth = Math.max(Math.min(depth, this.deadline), Math.min(3, depth));
-    return depth;
-  }
-
-  private rootStage() {
-    const o = this.o, p = this.p;
+  // ------------------------------------------------------------------ work
+  private look() {
+    const { o, p, wts } = this;
+    const k = this.ai.kernel;
     const colors = o.colors;
-    const s = this.scratch;
-    const cheatPairs = p.cheat ? o.cheat_pairs : null;
-    const src = cheatPairs && cheatPairs.length ? cheatPairs : o.pairs;
-    const maxLa = cheatPairs && cheatPairs.length ? Math.min(src.length, sc.MAX_DEPTH) : Math.min(src.length, 3);
-    this.la = Math.max(1, Math.min(p.lookahead, maxLa));
-    this.pairs = pairsArray(src.slice(0, this.la));
-    const ca = this.pairs[0], cc = this.pairs[1];
-    this.root = sc.rootMoves(this.board, ca, cc, this.wts, colors, s);
+    const cheat = p.cheat && o.cheat_pairs?.length ? o.cheat_pairs : null;
+    const src = cheat || o.pairs;
+    this.la = Math.max(1, Math.min(p.lookahead, src.length, cheat ? MAX_DEPTH : 3));
+    this.pairs = flat(src.slice(0, this.la));
+    this.root = k.root(this.board, this.pairs[0], this.pairs[1], wts, colors);
     getHeights(this.board, this.hs);
-    const wb = this.board.slice();
-    const pot = new Int32Array(sc.N_POT);
-    sc.evaluate(wb, this.hs.slice(), this.wts, colors, s, pot);
-    this.curPot = [pot[0], pot[1], pot[2]];
+    this.curPot = k.evaluate(this.board, wts, colors)[1];
     this.count = countBlobs(this.board);
-    const defMove = Math.max(1, Math.round(pace(o)[1] * 1.25));
-    this.gdrop = null;
-    if (p.garbage_sim && !o.solo && !o.score_battle && o.incoming_final > 0)
-      this.gdrop = sc.garbageSchedule(o.pending_ready, o.incoming_final, o.opp_eta, defMove, MAX_DROP);
-    if (!o.solo && !o.score_battle && o.incoming_final > 0 && p.counter)
+    const versus = !o.solo && !o.score_battle;
+    // The incoming garbage, placement by placement, if the searched boards should receive it. A move is taken to be 1.25x
+    // its nominal length (actual turns average ~60 frames vs 48), so as never to overestimate how many are left
+    const defMove = Math.max(1, roundEven(pace(o)[1] * 1.25));
+    if (p.garbage_sim && versus && o.incoming_final > 0) {
+      if (this.vsTetris) {
+        this.stored = Math.trunc(o.incoming_final - o.pending);
+        this.gdrop = garbageSchedule(o.pending, o.incoming_final, 1, 1, MAX_DROP);
+      } else this.gdrop = garbageSchedule(o.pending_ready, o.incoming_final, o.opp_eta, defMove, MAX_DROP);
+    }
+    if (versus && o.incoming_final > 0 && p.counter)
       this.deadline = o.pending_ready > 0 ? 1 : 1 + Math.floor(o.opp_eta / defMove);
+    // The sampled futures end when that garbage lands if it lands after the visible pairs, because they then tell what can
+    // be fired in time (decide). Garbage landing sooner just falls on the searched boards
+    this.depth = Math.min(p.depth, MAX_DEPTH);
+    if (this.deadline > this.la) this.depth = Math.min(this.depth, this.deadline);
+    // The visible pairs, exactly. The sampled futures go on from there, unless garbage lands at random, in place or time,
+    // on the way
     const visW = Math.max(p.width, this.la > 1 ? 24 : 1);
-    const fdepth = this.fdepth();
-    const fvis = Math.min(this.la, fdepth);
-    let gOk = true;
-    if (this.gdrop !== null) for (let d = 0; d < fvis; d++) if (this.gdrop[d] % W !== 0) gOk = false;
-    this.frontOk = this.maxFutures > 0 && fvis > 0 && fdepth > fvis && gOk;
-    const gd = this.gdrop || sc.NO_GARBAGE;
-    if (this.frontOk && fvis === this.la && p.width === visW) {
-      this.front = new sc.Frontier(p.width, this.vis);
-      sc.beamPrefix(this.board, this.pairs, this.la, this.wts, colors, this.front, gd);
-    } else {
-      sc.beamSearch(this.board, this.pairs, this.la, visW, this.wts, colors, this.vis, gd);
-    }
-    this.visUrgent = null;
-    if (this.deadline > 1 && this.deadline < this.la) {
-      this.visUrgent = new sc.BeamOut();
-      sc.beamSearch(this.board, this.pairs.slice(0, 2 * this.deadline), this.deadline, Math.max(p.width, 24), this.wts,
-        colors, this.visUrgent, gd);
-    }
+    const fvis = Math.min(this.la, this.depth);
+    this.frontOk = this.maxFutures > 0 && fvis > 0 && this.depth > fvis && this.stored <= 0
+      && (this.gdrop === null || this.gdrop.subarray(0, fvis).every((n) => n % W === 0));
+    const goOn = this.frontOk && fvis === this.la && p.width === visW;
+    this.vis = k.search(this.board, this.pairs, this.la, visW, wts, colors, this.gdrop, null, goOn ? this : null);
+    // if garbage lands before the last visible pair, also find counters that fire in time (a bigger chain at the last
+    // pair would otherwise hide one that fires sooner)
+    if (this.deadline > 1 && this.deadline < this.la)
+      this.visUrgent = k.search(this.board, this.pairs, this.deadline, Math.max(p.width, 24), wts, colors, this.gdrop);
     this.unseen();
-    this.oppNeed = 999;
-    this.oppCounter = 0;
-    this.oppPot = [0, 0];
-    if (!o.solo && !o.score_battle && (p.kill || p.harass > 0) && o.opp_kind === "tetris") {
+    if (!versus || !(p.kill || p.harass > 0)) return;
+    if (this.vsTetris) {
+      // no Puyo field to read: the nuisance that tops them out comes from the room left in their field; what they can
+      // answer quickly is what a few pieces of line clears cancel
       this.oppNeed = Math.max(6, Math.trunc(o.opp_room || 0));
-      this.oppCounter = Math.trunc(4 * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE);
-    } else if (!o.solo && !o.score_battle && (p.kill || p.harass > 0)) {
-      const ob = o.opp_board;
+      this.oppCounter = Math.trunc(4 * RULES.TETRIS_ATTACK_PER_PIECE * RULES.NUISANCE_PER_LINE);
+    } else {
+      const ob = this.oppField();
       const ohs = new Int32Array(W);
       getHeights(ob, ohs);
       this.oppNeed = 6 * Math.max(0, 12 - ohs[2]);
-      const wb2 = ob.slice();
-      sc.evaluate(wb2, ohs, this.wts, colors, s, pot);
-      this.oppPot = [pot[0], pot[1]];
-      const bm = new sc.BeamOut();
-      sc.beamSearch(ob, pairsArray(o.opp_pairs.slice(0, 2)), 2, 8, this.wts, colors, bm);
+      this.oppPot = k.evaluate(ob, wts, colors)[1][0];
+      const bm = k.search(ob, flat(o.opp_pairs.slice(0, 2)), 2, 8, wts, colors);
       this.oppCounter = Math.floor(bm.maxFire() / Math.max(1, o.target_points));
     }
   }
 
-  /** Points of the biggest chain the opponent can be expected to fire within `turns` moves. */
-  oppResponse(turns: number): number {
-    turns = Math.trunc(Math.max(1, Math.min(turns, RESPONSE_DEPTH)));
+  private oppField(): Board {
+    return (this.oppAfter ??= afterChain(this.o.opp_board));
+  }
+
+  /** Points of the biggest chain the opponent can be expected to fire within `turns` moves. A chain takes time to resolve,
+   * and they keep building until its garbage lands: their field is searched with the pairs they can see followed by
+   * sampled ones; the largest result counts, because underestimating the answer loses the game. */
+  private oppResponse(turns: number): number {
+    turns = Math.trunc(Math.max(1, Math.min(turns, RULES.RESPONSE_DEPTH)));
     const hit = this.resp.get(turns);
     if (hit !== undefined) return hit;
-    const o = this.o;
-    if (o.opp_kind === "tetris") {
-      const pieces = (turns * pace(o)[1]) / TETRIS_PIECE_FRAMES;
-      const best = Math.trunc(pieces * TETRIS_ATTACK_PER_PIECE * NUISANCE_PER_LINE) * Math.max(1, o.target_points);
-      this.resp.set(turns, best);
-      return best;
-    }
-    const ob = o.opp_board;
-    const oppCheat = this.p.cheat ? o.opp_cheat_pairs : null;
-    const known = oppCheat && oppCheat.length ? oppCheat.slice(0, RESPONSE_DEPTH) : o.opp_pairs.slice(0, 3);
-    const samples = turns <= known.length ? 1 : Math.max(1, this.p.resp_samples);
-    const width = Math.max(4, this.p.resp_width);
-    const bm = new sc.BeamOut();
-    const oppWts = this.wts.slice();
-    oppWts[24] = 0;
+    const { o, p } = this;
     let best = 0;
-    for (let k = 0; k < samples; k++) {
-      const seq = new Int8Array(turns * 2);
-      for (let i = 0; i < turns * 2; i++) seq[i] = this.rng.integers(1, o.colors + 1);
-      for (let i = 0; i < Math.min(turns, known.length); i++) {
-        seq[2 * i] = known[i][0];
-        seq[2 * i + 1] = known[i][1];
+    if (this.vsTetris) {
+      // a falling-block player keeps clearing while the chain resolves; its attack cancels ours
+      const pieces = (turns * pace(o)[1]) / RULES.TETRIS_PIECE_FRAMES;
+      best = Math.trunc(pieces * RULES.TETRIS_ANSWER_PER_PIECE * RULES.NUISANCE_PER_LINE) * Math.max(1, o.target_points);
+    } else {
+      const known = p.cheat && o.opp_cheat_pairs?.length ? o.opp_cheat_pairs.slice(0, RULES.RESPONSE_DEPTH) : o.opp_pairs.slice(0, 3);
+      const samples = turns <= known.length ? 1 : Math.max(1, p.resp_samples);
+      const oppWts = this.wts.slice();
+      oppWts[W_FAT_LINKS] = 0;
+      for (let k = 0; k < samples; k++) {
+        const seq = new Int8Array(turns * 2);
+        for (let i = 0; i < seq.length; i++) seq[i] = this.rng.integers(1, o.colors + 1);
+        seq.set(flat(known.slice(0, turns)));
+        best = Math.max(best, this.ai.kernel.search(this.oppField(), seq, turns, Math.max(4, p.resp_width), oppWts, o.colors).maxFire());
       }
-      sc.beamSearch(ob, seq, turns, width, oppWts, o.colors, bm);
-      best = Math.max(best, bm.maxFire());
+      if (o.opp_all_clear && best > 0) best += ALL_CLEAR_POINTS;
     }
-    if (o.opp_all_clear && best > 0) best += ALL_CLEAR_POINTS;
     this.resp.set(turns, best);
     return best;
   }
 
-  /** What the first pair nobody can see yet could do, exactly, for each first move. */
+  /** What the first pair nobody can see yet could do, exactly, for each first move: its best line through the visible
+   * pairs is replayed, and on the field it leaves every pair is tried in every placement. A chain only one specific pair
+   * can start scores low here. */
   private unseen() {
-    this.xOk = false;
-    if (this.la < 3 || (this.wts[14] <= 0 && this.wts[15] <= 0)) return;
+    if (this.la < 3) return;
     const n = this.o.colors;
-    const ps = new Int32Array(36);
-    const pcn = new Int32Array(36);
-    const wb = new Int8Array(W * H);
-    const types: [number, number, number][] = [];
-    for (let a = 1; a <= n; a++) for (let c = a; c <= n; c++) types.push([a, c, (a === c ? 1 : 2) / (n * n)]);
+    const hs = new Int32Array(W), info = new Int32Array(4);
+    const mark = new Int8Array(W * H), fall = new Int8Array(W * H);
     for (let m = 0; m < 22; m++) {
       if (!this.root.legal[m] || this.vis.val[m] < -1e17) continue;
-      sc.replayPath(this.board, this.pairs, this.vis.path.subarray(m * sc.MAX_DEPTH, (m + 1) * sc.MAX_DEPTH), wb);
-      sc.pairFires(wb, n, ps, pcn);
-      let best = 0, bestI = 0, ex = 0;
-      types.forEach(([a, c, w], i) => {
-        const s = ps[a * 6 + c];
-        ex += s * w;
-        if (s > best) {
-          best = s;
-          bestI = i;
-        }
+      const b = this.board.slice();
+      this.vis.pathOf(m).forEach((mv, d) => {
+        getHeights(b, hs);
+        place(b, hs, MOVE_X[mv], MOVE_ROT[mv], this.pairs[2 * d], this.pairs[2 * d + 1]);
+        resolve(b, mark, fall, info, 0);
       });
-      this.xFire[m] = ex;
-      this.xBest[m] = best;
-      this.xChain[m] = pcn[types[bestI][0] * 6 + types[bestI][1]];
-      let outs = 0;
-      if (best > 0) for (const [a, c, w] of types) if (ps[a * 6 + c] >= Math.max(1, 0.7 * best)) outs += w;
-      this.xOuts[m] = outs;
+      const [score, chain] = this.ai.kernel.pairFires(b, n);
+      let best = 0;
+      this.xChain[m] = chain[7]; // (the pair 1-1, if none fires)
+      for (let i = 0; i < 36; i++) {
+        this.xFire[m] += (score[i] * (i % 7 ? 2 : 1)) / (n * n); // two different colours come up twice as often
+        if (score[i] > best) {
+          best = score[i];
+          this.xChain[m] = chain[i];
+        }
+      }
+      if (best > 0) for (let i = 0; i < 36; i++) if (score[i] >= Math.max(1, 0.7 * best)) this.xOuts[m] += (i % 7 ? 2 : 1) / (n * n);
     }
     this.xOk = true;
   }
 
-  private sampleFuture(idx: number, depth: number, vis: number): [Int8Array, Int8Array | null] {
-    const o = this.o;
+  /** Search one more sampled future. */
+  private future() {
+    const { o, p, wts, depth } = this;
+    const k = this.ai.kernel;
+    const vis = Math.min(this.la, depth);
     const seq = new Int8Array(depth * 2);
     seq.set(this.pairs.subarray(0, vis * 2));
     if (depth > vis) {
       for (let i = vis * 2; i < depth * 2; i++) seq[i] = this.rng.integers(1, o.colors + 1);
-      if (this.strata === null) this.strata = this.rng.permutation(o.colors * o.colors);
-      const k = this.strata[idx % this.strata.length];
-      seq[vis * 2] = Math.floor(k / o.colors) + 1;
-      seq[vis * 2 + 1] = (k % o.colors) + 1;
+      // the first unseen pair is stratified: successive futures walk through every pair type
+      this.strata ??= this.rng.permutation(o.colors * o.colors);
+      const t = this.strata[this.nFut % this.strata.length];
+      seq[vis * 2] = Math.floor(t / o.colors) + 1;
+      seq[vis * 2 + 1] = (t % o.colors) + 1;
     }
-    const gperm = this.gdrop === null ? null : Int8Array.from(this.rng.permutation(W));
-    return [seq, gperm];
-  }
+    let gdrop = this.gdrop;
+    if (this.stored > 0) {
+      // An attack a Tetris player has sent falls after our next placement; one still stored on their side goes out when
+      // their combo ends: the chances that it falls after the 2nd, 3rd or 4th placement
+      const [second, third] = RULES.STORED_FALLS;
+      const r = this.rng.random();
+      gdrop = garbageSchedule(o.pending, o.incoming_final, r < second ? 1 : r < second + third ? 2 : 3, 1, MAX_DROP);
+    }
+    const gperm = gdrop === null ? null : this.rng.permutation(W);
+    let bm: BeamOut;
+    if (this.frontOk) {
+      if (k.owner !== this) k.search(this.board, this.pairs, vis, p.width, wts, o.colors, this.gdrop, null, this);
+      bm = k.resume(seq, vis, depth, p.width, wts, o.colors, gdrop, gperm);
+    } else bm = k.search(this.board, seq, depth, p.width, wts, o.colors, gdrop, gperm);
 
-  private recordFuture(bm: sc.BeamOut) {
-    const val = bm.val.slice();
-    const later = new Float64Array(22);
-    for (let m = 0; m < 22; m++) later[m] = bm.fdepth[m] >= 1 ? bm.fire[m] : 0;
-    if (this.wts[18] > 0) for (let m = 0; m < 22; m++) if (later[m] > 0) val[m] = Math.max(val[m], this.wts[18] * later[m]);
+    // A future is worth what its best line leaves standing, or the chain it manages to fire on the way if that is more:
+    // chains whose trigger colour does not turn up fire in fewer futures
+    const val = bm.val;
+    const later = Float64Array.from(bm.fire, (f, m) => (bm.fdepth[m] >= 1 ? f : 0));
     for (let m = 0; m < 22; m++) {
-      const ok = val[m] > -1e17;
-      if (ok) {
-        this.futSum[m] += val[m];
-        this.futPot[m] += bm.pot[m * 3];
-        this.futChain[m] += bm.pot[m * 3 + 1];
-        this.futAdj[m] += Math.max(bm.pot[m * 3 + 2], later[m]);
-        this.futCnt[m]++;
-        if (this.gdrop !== null && val[m] <= sc.DEAD_VAL + 1) this.futDead[m]++;
-        if (val[m] <= sc.DEAD_VAL + 1) this.futDeadAll[m]++;
-        else this.futKeep[m] += Math.max(bm.pot[m * 3], later[m]);
-      }
+      if (wts[W_FUTURE_FIRE] > 0 && later[m] > 0) val[m] = Math.max(val[m], wts[W_FUTURE_FIRE] * later[m]);
       this.futFire[m] += later[m];
+      if (!(val[m] > -1e17)) continue;
+      this.futSum[m] += val[m];
+      this.futPot[m] += bm.pot[m * 3];
+      this.futChain[m] += bm.pot[m * 3 + 1];
+      this.futAdj[m] += Math.max(bm.pot[m * 3 + 2], later[m]);
+      this.futCnt[m]++;
+      if (val[m] <= DEAD_VAL + 1) this.futDead[m]++;
+      else this.futKeep[m] += Math.max(bm.pot[m * 3], later[m]);
     }
-    this.futVals.push(val);
-    this.futFires.push(later);
+    if (p.risk_aversion !== 0) {
+      this.futVals.push(val);
+      this.futFires.push(later);
+    }
     this.nFut++;
   }
 
-  private future() {
-    const p = this.p, o = this.o;
-    const depth = this.fdepth();
-    const vis = Math.min(this.la, depth);
-    const [seq, gperm] = this.sampleFuture(this.nFut, depth, vis);
-    const bm = this.futBm;
-    const gd = this.gdrop || sc.NO_GARBAGE;
-    const gp = gperm || sc.GPERM;
-    if (this.frontOk && depth > vis) {
-      if (this.front === null || this.front.depth !== vis) {
-        this.front = new sc.Frontier(p.width);
-        sc.beamPrefix(this.board, seq.slice(0, vis * 2), vis, this.wts, o.colors, this.front, gd);
-      }
-      sc.beamResume(this.front, seq, vis, depth, p.width, this.wts, o.colors, bm, gd, gp);
-    } else {
-      sc.beamSearch(this.board, seq, depth, p.width, this.wts, o.colors, bm, gd, gp);
-    }
-    this.recordFuture(bm);
-  }
-
-  private cands(bval: Float64Array, build: number[]): [number, number, string][] {
-    return [...build].sort((a, b) => bval[b] - bval[a]).slice(0, 5)
-      .map((m) => [m, bval[m], `col ${MOVE_X[m] + 1} rot ${MOVE_ROT[m]}`] as [number, number, string]);
-  }
-
-  private tail(vals: number[], risk: number): number {
-    const sorted = [...vals].sort((a, b) => a - b);
-    const k = Math.max(1, Math.floor(sorted.length / 3));
-    return risk > 0 ? mean(sorted.slice(0, k)) : mean(sorted.slice(sorted.length - k));
+  // ------------------------------------------------------------------ decision
+  /** (1 - |risk|) of a mean over the futures plus |risk| of the mean of its worst (risk > 0) or best third. */
+  private blendTail(mean: number, vals: number[], risk: number): number {
+    const k = Math.max(1, Math.floor(vals.length / 3));
+    const sorted = [...vals].sort((a, b) => (risk > 0 ? a - b : b - a));
+    const tail = sorted.slice(0, k).reduce((s, v) => s + v, 0) / k;
+    return (1 - Math.abs(risk)) * mean + Math.abs(risk) * tail;
   }
 
   private decide(): Decision {
-    const o = this.o, p = this.p;
-    const tp = Math.max(1, o.target_points);
+    const { o, p, vis, nFut } = this;
     const R = this.root;
-    const legal: number[] = [];
-    for (let m = 0; m < 22; m++) if (R.legal[m]) legal.push(m);
+    const tp = Math.max(1, o.target_points);
+    const work = 1 + nFut, source = this.ai.name;
+    const legal = Array.from({ length: 22 }, (_, m) => m).filter((m) => R.legal[m]);
     if (!legal.length) return fallbackDecision(o, "no legal move");
     let safe = legal.filter((m) => !(R.flags[m] & 1));
     if (!safe.length) safe = legal;
-    const work = 1 + this.nFut;
-    const source = this.ai.name;
     if (this.blunder) {
-      const m = p.noise > 0 ? safe[((Math.trunc(this.noise[0] * 7919) % safe.length) + safe.length) % safe.length] : safe[0];
-      return makeDecision({ move: m, intent: "build", note: "careless move", plan: [m], work, source });
+      const r = Math.trunc(this.noise[0] * 7919) % safe.length;
+      const m = safe[p.noise > 0 ? (r + safe.length) % safe.length : 0];
+      return makeDecision({ move: m, note: "careless move", plan: [m], work, source });
     }
+
     const bonus = o.all_clear ? ALL_CLEAR_POINTS : 0;
-    const rs = R.score, rc = R.chain;
-    const vis = this.vis;
+    const rc = R.chain;
     const vu = this.visUrgent;
-    const now: Opt[] = safe.filter((m) => rc[m] >= 1).map((m) => [m, rs[m] + bonus, rc[m], 0]);
-    const later: Opt[] = safe.filter((m) => vis.fire[m] > 0 && vis.fdepth[m] >= 1)
-      .map((m) => [m, vis.fire[m] + (rc[m] === 0 ? bonus : 0), vis.fchain[m], vis.fdepth[m]]);
-    const urgentLater: Opt[] = vu === null ? [] : safe.filter((m) => vu.fire[m] > 0 && vu.fdepth[m] >= 1)
-      .map((m) => [m, vu.fire[m] + (rc[m] === 0 ? bonus : 0), vu.fchain[m], vu.fdepth[m]]);
-    const bestNow = now.length ? argmaxBy(now, (t) => t[1]) : null;
-    const bestLater = later.length ? argmaxBy(later, (t) => t[1]) : null;
+    const fires = (b: BeamOut): Opt[] => safe.filter((m) => b.fire[m] > 0 && b.fdepth[m] >= 1)
+      .map((m) => [m, b.fire[m] + (rc[m] === 0 ? bonus : 0), b.fchain[m], b.fdepth[m]]);
+    const now: Opt[] = safe.filter((m) => rc[m] >= 1).map((m) => [m, R.score[m] + bonus, rc[m], 0]);
+    const later = fires(vis);
+    const bestNow = now.length ? maxBy(now, (t) => [t[1]]) : null;
+    const bestLater = later.length ? maxBy(later, (t) => [t[1]]) : null;
+    /** What a line fires with the visible pairs after this one. */
+    const visFire = (m: number) => (vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
 
     // building values
     const risk = Math.max(-1, Math.min(1, p.risk_aversion));
-    let bval: Float64Array, bpot: Float64Array, bchain: Float64Array, badj: Float64Array;
-    if (this.nFut > 0) {
-      bval = new Float64Array(22);
-      bpot = new Float64Array(22);
-      bchain = new Float64Array(22);
-      badj = new Float64Array(22);
-      for (let m = 0; m < 22; m++) {
+    const bval = new Float64Array(22), bpot = new Float64Array(22), bchain = new Float64Array(22), badj = new Float64Array(22);
+    for (let m = 0; m < 22; m++) {
+      if (nFut > 0) {
         const cnt = Math.max(1, this.futCnt[m]);
         bval[m] = this.futCnt[m] > 0 ? this.futSum[m] / cnt : -1e18;
+        if (risk !== 0 && this.futCnt[m] >= 2) bval[m] = this.blendTail(bval[m], this.futVals.map((v) => v[m]).filter((v) => v > -1e17), risk);
         bpot[m] = this.futPot[m] / cnt;
         bchain[m] = this.futChain[m] / cnt;
         badj[m] = this.futAdj[m] / cnt;
-      }
-      if (risk !== 0 && this.nFut >= 2) {
-        const a = Math.abs(risk);
-        for (let m = 0; m < 22; m++) {
-          if (this.futCnt[m] >= 2) {
-            const valid = this.futVals.map((v) => v[m]).filter((v) => v > -1e17);
-            bval[m] = (1 - a) * bval[m] + a * this.tail(valid, risk);
-          }
-        }
-      }
-    } else {
-      bval = vis.val.slice();
-      if (this.la > 3 && this.wts[18] > 0) {
-        for (let m = 0; m < 22; m++) {
-          const lf = vis.fdepth[m] >= 1 ? vis.fire[m] : 0;
-          if (lf > 0) bval[m] = Math.max(bval[m], this.wts[18] * lf);
-        }
-      }
-      bpot = new Float64Array(22);
-      bchain = new Float64Array(22);
-      badj = new Float64Array(22);
-      for (let m = 0; m < 22; m++) {
+      } else {
+        bval[m] = vis.val[m];
+        if (this.la > 3 && this.wts[W_FUTURE_FIRE] > 0 && visFire(m) > 0) bval[m] = Math.max(bval[m], this.wts[W_FUTURE_FIRE] * visFire(m));
         bpot[m] = vis.pot[m * 3];
         bchain[m] = vis.pot[m * 3 + 1];
-        badj[m] = Math.max(vis.pot[m * 3 + 2], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
+        badj[m] = Math.max(vis.pot[m * 3 + 2], visFire(m));
       }
+      bval[m] += this.noise[m];
+      // a chain that many of the unseen pairs can fire is worth more than one waiting for a single pair type
+      if (this.xOk) bval[m] += this.wts[W_FIRST_UNSEEN] * this.xFire[m];
     }
-    for (let m = 0; m < 22; m++) bval[m] += this.noise[m];
-    if (this.xOk && this.wts[14] > 0) for (let m = 0; m < 22; m++) bval[m] += this.wts[14] * this.xFire[m];
     let build = safe.filter((m) => rc[m] < 2 && bval[m] > -1e17);
-    if (bonus > 0) {
-      const clean = build.filter((m) => rc[m] === 0);
-      if (clean.length) build = clean;
-    }
-    let bestBuild: number | null = build.length ? argmaxBy(build, (m) => bval[m]) : null;
-    if (p.build_only) {
-      // keep building, among the moves that survive most sampled futures
-      const deadFrac = (m: number) => this.nFut > 0 ? this.futDeadAll[m] / Math.max(1, this.futCnt[m])
-        : vis.val[m] <= sc.DEAD_VAL + 1 ? 1 : 0;
-      let pool = build.filter((m) => deadFrac(m) < 0.5);
-      // don't break a real chain: only moves that keep most of it (or set up a fire with the pairs in view). Sampled
-      // futures know their pairs, so they rebuild a broken chain too easily to be trusted with this.
-      if ((p.keep_fire > 0 || p.fire_asap) && this.curPot[1] >= KEEP_MIN_CHAIN && pool.length) {
-        const hold = (m: number) => Math.max(R.pot[m * 3], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
-        const held = pool.filter((m) => hold(m) >= KEEP_RATIO * this.curPot[0]);
-        if (held.length) pool = held;
-        else {
-          // every move damages it: limit the damage (and fire below if what pops now is worth more than what is left)
-          let most = 0;
-          for (const m of pool) most = Math.max(most, hold(m));
-          pool = pool.filter((m) => hold(m) >= KEEP_RATIO * most);
-        }
-      }
-      // then prefer moves that pop nothing
-      const quiet = pool.filter((m) => rc[m] === 0);
-      build = quiet.length ? quiet : pool;
-      bestBuild = build.length ? argmaxBy(build, (m) => bval[m]) : null;
-    }
-    // what each building move is expected to still hold later: the chain it keeps, or 0 where it tops out
-    const keep = new Float64Array(22);
-    for (let m = 0; m < 22; m++) {
-      if (this.nFut > 0) keep[m] = this.futKeep[m] / Math.max(1, this.futCnt[m]);
-      else keep[m] = vis.val[m] <= sc.DEAD_VAL + 1 ? 0 : Math.max(bpot[m], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
-    }
+    // do not accidentally spend an all-clear bonus on a 1-chain building move
+    if (bonus > 0 && build.some((m) => rc[m] === 0)) build = build.filter((m) => rc[m] === 0);
+    if (p.build_only) build = this.soloMoves(build);
+    const pick = () => (build.length ? maxBy(build, (m) => [bval[m]]) : null);
+    let bestBuild = pick();
+    // what building on promises: the chain the sampled futures still hold or manage to fire, discounted where its trigger
+    // depends on pairs that may not come
+    const expPot = Math.max(0, ...build.map((m) => badj[m]));
 
-    const fire = (opt: Opt, intent: string, note: string): Decision => {
-      const [m, s, c, d] = opt;
-      let plan: number[];
-      if (d > 0) {
-        const useU = vu !== null && d < this.deadline && vis.fdepth[m] !== d;
-        plan = (useU ? vu! : vis).pathOf(m, true);
-        if (!plan.length) plan = [m];
-      } else plan = [m];
-      return makeDecision({ move: m, intent, chain: c, score: s, garbage: Math.floor(s / tp), plan, value: s,
-        note: note + (d > 0 ? ` (fires in ${d + 1} moves)` : ""), work, source, candidates: this.cands(bval, build) });
+    const cands = () => [...build].sort((a, b) => bval[b] - bval[a]).slice(0, 5)
+      .map((m) => [m, bval[m], `col ${MOVE_X[m] + 1} rot ${MOVE_ROT[m]}`] as [number, number, string]);
+    const fire = ([m, s, c, d]: Opt, intent: string, note: string): Decision => {
+      const line = d > 0 ? (vu !== null && d < this.deadline && vis.fdepth[m] !== d ? vu : vis).pathOf(m, true) : [];
+      return makeDecision({ move: m, intent, chain: c, score: s, garbage: Math.floor(s / tp), plan: line.length ? line : [m], value: s,
+        note: note + (d > 0 ? ` (fires in ${d + 1} moves)` : ""), work, source, candidates: cands() });
     };
 
     const versus = !o.solo && !o.score_battle;
-    const inc = versus ? o.incoming_final : 0;
-    const fever = !!o.fever;
+    // garbage our chain has to cancel first. What a Tetris player has stored cannot be cancelled before it is sent
+    const inc = !versus ? 0 : this.vsTetris ? Math.trunc(o.pending) : o.incoming_final;
     let waiting = false;
 
-    // -- stay fire-ready when the opponent is loaded
-    let threat = versus ? this.oppPot[0] : 0;
-    if (inc > 0 && versus) threat = Math.max(threat, inc * tp);
-    if (versus && o.opp_all_clear && p.ac_caution > 0) threat = Math.max(threat, this.oppPot[0] + p.ac_caution * ALL_CLEAR_POINTS);
+    // -- stay fire-ready when the opponent is loaded: value what could be triggered right now
+    let threat = versus ? Math.max(this.oppPot, inc * tp) : 0;
+    // their next chain, however small, carries the all-clear bonus (30 garbage)
+    if (versus && o.opp_all_clear && p.ac_caution > 0) threat = Math.max(threat, this.oppPot + p.ac_caution * ALL_CLEAR_POINTS);
     if (threat >= 1500 && build.length) {
-      const logCap = this.wts[17];
+      const cap = this.wts[W_LOG_ABOVE];
       for (const m of build) {
-        let ready = R.pot[m * 3] * (R.pot[m * 3 + 2] <= 1 ? 1.0 : 0.7);
-        if (this.xOk && this.wts[15] > 0) {
-          const real = Math.max(vis.fdepth[m] >= 1 ? vis.fire[m] : 0, this.xFire[m]);
-          ready = Math.max(real, 0.5 * ready);
-        }
-        let rval = Math.min(ready, 1.25 * threat);
-        if (logCap > 0 && rval > logCap) rval = logCap * (1 + Math.log(rval / logCap));
-        bval[m] += 0.6 * rval;
+        let ready = R.pot[m * 3] * (R.pot[m * 3 + 2] <= 1 ? 1 : 0.7);
+        // what the coming pairs can really fire: the visible ones for certain, the first unseen one on average
+        if (this.xOk) ready = Math.max(visFire(m), this.xFire[m], 0.5 * ready);
+        const v = Math.min(ready, 1.25 * threat);
+        // on the same log scale as bval, so that it does not swamp chain growth
+        bval[m] += RULES.READY * (cap > 0 && v > cap ? cap * (1 + Math.log(v / cap)) : v);
       }
-      bestBuild = argmaxBy(build, (m) => bval[m]);
+      bestBuild = pick();
     }
 
     // -- score battle: win outright if a chain reaches the margin
-    if (o.score_battle && !o.solo && bestNow !== null) {
-      const margin = o.score_margin || 0;
-      if (margin && o.score + bestNow[1] - o.opp_score >= margin) return fire(bestNow, "kill", "this chain wins the score battle");
-    }
+    if (o.score_battle && !o.solo && bestNow !== null && o.score_margin && o.score + bestNow[1] - o.opp_score >= o.score_margin)
+      return fire(bestNow, "kill", "this chain wins the score battle");
 
     // -- incoming garbage: counter or survive
-    const cInc = o.opp_kind === "tetris" ? Math.trunc(o.pending_ready) : inc;
-    if (versus && cInc > 0 && p.counter) {
-      const rows = Math.min(5, Math.ceil(cInc / 6));
-      const lethal = this.hs[2] + rows >= 12 || cInc >= 30;
-      const heavy = cInc >= 12;
+    if (inc > 0 && p.counter) {
+      const rows = Math.min(5, Math.ceil(inc / 6));
+      const lethal = this.hs[2] + rows >= 12 || inc >= 30;
+      const heavy = inc >= 12;
       const turns = Math.max(1, this.deadline);
+      // absorbing: a small attack on a low field is cheaper to take than to answer with chain
       const absorb = !lethal && rows <= p.absorb_rows && this.hs[2] + rows <= 9;
-      if ((lethal || heavy || cInc >= 6) && !absorb) {
-        const opts: Opt[] = [...now, ...later.filter((t) => t[3] < turns), ...urgentLater.filter((t) => t[3] < turns)];
-        const full = opts.filter((t) => Math.floor(t[1] / tp) >= cInc);
-        if (full.length) {
-          const small = argminBy(full, (t) => [t[1], t[3]]);
-          const big = argmaxBy(full, (t) => [t[1], -t[3]]);
+      if ((lethal || heavy || inc >= 6) && !absorb) {
+        const opts = [...now, ...[...later, ...(vu ? fires(vu) : [])].filter((t) => t[3] < turns)];
+        const big = opts.length ? maxBy(opts, (t) => [t[1], -t[3]]) : null;
+        const full = opts.filter((t) => Math.floor(t[1] / tp) >= inc);
+        if (big !== null && full.length) {
+          const small = maxBy(full, (t) => [-t[1], -t[3]]);
           const keeps = small[3] === 0 && R.pot[small[0] * 3] >= 0.6 * Math.max(1, this.curPot[0]);
           if (keeps && small[1] < 0.5 * big[1] && !lethal)
-            return fire(small, "counter", `small chain cancels ${cInc} incoming and keeps the main chain`);
-          return fire(big, "counter", `offsets ${cInc} incoming, sends ${Math.max(0, Math.floor(big[1] / tp) - cInc)} back`);
+            return fire(small, "counter", `small chain cancels ${inc} incoming and keeps the main chain`);
+          return fire(big, "counter", `offsets ${inc} incoming, sends ${Math.max(0, Math.floor(big[1] / tp) - inc)} back`);
         }
         if (turns > this.la) {
-          waiting = true;
-          if (this.nFut > 0 && build.length && (lethal || heavy) && this.wts[23] > 0) {
-            const expLater = new Float64Array(22);
-            for (let m = 0; m < 22; m++) expLater[m] = this.futFire[m] / this.nFut;
-            if (risk !== 0 && this.nFut >= 2) {
-              const a = Math.abs(risk);
-              for (let m = 0; m < 22; m++) expLater[m] = (1 - a) * expLater[m] + a * this.tail(this.futFires.map((f) => f[m]), risk);
-            }
-            let bestWait = -Infinity;
-            for (const m of build) bestWait = Math.max(bestWait, expLater[m]);
-            const big = opts.length ? argmaxBy(opts, (t) => [t[1], -t[3]]) : null;
-            if (big !== null && Math.floor(big[1] / tp) > 0 && turns <= p.depth && big[1] >= WAIT_GAIN * bestWait)
+          waiting = true; // their chain is still running: keep extending ours first
+          if (nFut > 0 && build.length && (lethal || heavy)) {
+            // Each sampled future says what could be fired before the garbage lands. Wait only while that is expected to
+            // beat what can be fired right now: a trigger that depends on pairs that may not come is not worth the risk
+            const expLater = this.futFire.map((v, m) =>
+              (risk !== 0 && nFut >= 2 ? this.blendTail(v / nFut, this.futFires.map((f) => f[m]), risk) : v / nFut));
+            const bestWait = Math.max(...build.map((m) => expLater[m]));
+            if (big !== null && Math.floor(big[1] / tp) > 0 && turns <= p.depth && big[1] >= RULES.WAIT_GAIN * bestWait)
               return fire(big, lethal ? "survive" : "counter",
-                `cannot cancel all ${cInc} incoming; waiting is expected to bring only ${Math.trunc(bestWait).toLocaleString("en-US")} pts before it lands`);
+                `cannot cancel all ${inc} incoming; waiting is expected to bring only ${points(bestWait)} pts before it lands`);
             for (const m of build) bval[m] = expLater[m] + 0.02 * bval[m];
-            bestBuild = argmaxBy(build, (m) => bval[m]);
+            bestBuild = pick();
           }
-        } else if (opts.length && (lethal || heavy)) {
-          const big = argmaxBy(opts, (t) => [t[1], -t[3]]);
-          if (Math.floor(big[1] / tp) > 0 && (lethal || Math.floor(big[1] / tp) * 2 >= cInc))
-            return fire(big, lethal ? "survive" : "counter", `cannot cancel all ${cInc} incoming; reduces it by ${Math.floor(big[1] / tp)}`);
-          if (fever && o.pending_ready > 0 && now.length && this.hs[2] + rows >= 12) {
-            const stall = argmaxBy(now, (t) => [R.pot[t[0] * 3], -t[1]]);
-            return fire(stall, "survive", `${cInc} incoming would bury us; popping holds it back for another move (Fever rules)`);
+        } else if (big !== null && (lethal || heavy)) {
+          // Tsu rules: what the chain does not cancel falls right after it, so it has to take off enough to matter
+          const cut = Math.floor(big[1] / tp);
+          if (cut > 0 && (lethal || cut * 2 >= inc))
+            return fire(big, lethal ? "survive" : "counter", `cannot cancel all ${inc} incoming; reduces it by ${cut}`);
+          if (o.fever && o.pending_ready > 0 && now.length && this.hs[2] + rows >= 12) {
+            // Fever rules: a placement that pops holds the garbage back for another move; pop whatever spends least of the
+            // chain being built
+            const stall = maxBy(now, (t) => [R.pot[t[0] * 3], -t[1]]);
+            return fire(stall, "survive", `${inc} incoming would bury us; popping holds it back for another move (Fever rules)`);
           }
         }
         if (lethal && !opts.length && !waiting) {
-          const danger = (m: number): number[] => {
+          // nothing pops: keep the spawn column as low as possible
+          const m = maxBy(safe, (mm) => {
             const hs = new Int32Array(W);
-            getHeights(R.boards.subarray(m * W * H, (m + 1) * W * H), hs);
-            return [hs[2], -R.evalv[m]];
-          };
-          const m = argminBy(safe, danger);
+            getHeights(R.boards.subarray(mm * W * H, (mm + 1) * W * H), hs);
+            return [-hs[2], R.evalv[mm]];
+          });
           return makeDecision({ move: m, intent: "survive", plan: [m], work, source,
-            note: `${cInc} incoming and no chain available; keeping the spawn column low` });
+            note: `${inc} incoming and no chain available; keeping the spawn column low` });
         }
       }
+    }
+
+    // -- judging for itself: fire the best chain when it is grown enough for what the opponent can answer
+    // (what waits for a Tetris player is off the room in their field, oppNeed, already)
+    const pend = versus && p.followup && !this.vsTetris ? Math.trunc(o.opp_pending) : 0;
+    const onTop = pend ? ` on top of the ${pend} already coming` : "";
+    const tight = this.hs[2] >= 10; // the spawn cell is a pair away from being filled
+    const verify = versus && p.verify && this.oppNeed < 999;
+    const promise = Math.max(expPot, bestLater ? bestLater[1] : 0);
+    const judge = verify && !p.fire_score && bestBuild !== null && !this.vsTetris;
+    const bury = (net: number, turns: number, answer: number) =>
+      `${net} garbage${onTop}; in the ${turns} moves it takes to resolve, their best answer is about ${answer}`;
+    if (judge && bestNow !== null && (!waiting || this.hs[2] >= 11)) {
+      const [, score, chain] = bestNow;
+      const net = score - inc * tp, turns = resolveTurns(o, chain);
+      const answer = this.oppResponse(turns);
+      if (p.kill && net >= tp && Math.floor(net / tp) + pend - Math.floor(answer / tp) >= this.oppNeed
+        && (tight || score >= RULES.KILL_GROWN * expPot || net >= RULES.KILL_AHEAD * answer))
+        return fire(bestNow, "kill", bury(Math.floor(net / tp), turns, Math.floor(answer / tp)));
+      if (chain >= 2 && score >= 1000 && this.count >= 30 && score * p.grow_ratio >= promise && net >= RULES.FIRE_AHEAD * answer)
+        return fire(bestNow, "fire", `chain cannot grow much more (expected ${points(expPot)} pts)`);
+      if ((tight || (this.count >= p.crowd && chain >= 2)) && score >= RULES.FULL_GROWN * promise)
+        return fire(bestNow, "fire", "board is crowded");
     }
 
     // -- kill (with follow-up: the garbage already on its way to them counts too)
-    const pend = versus && p.followup ? Math.trunc(o.opp_pending) : 0;
-    if (versus && p.kill && now.length) {
-      for (const opt of [...now].sort((a, b) => b[1] - a[1])) {
-        const net = Math.floor(opt[1] / tp) - inc;
-        if (net <= 0) break;
-        const tail = pend ? ` on top of the ${pend} already coming` : "";
-        if (this.wts[21] > 0) {
-          const turns = resolveTurns(o, opt[2]);
-          const resp = Math.floor(this.oppResponse(turns) / tp);
-          if (net + pend - resp >= this.oppNeed)
-            return fire(opt, "kill", `${net} garbage${tail}; in the ${turns} moves it takes to resolve, their best answer is about ${resp}`);
-          break;
-        }
-        if (net + pend - this.oppCounter >= this.oppNeed)
-          return fire(opt, "kill", `${net} garbage${tail} buries the opponent (they can cancel about ${this.oppCounter})`);
-        const answer = Math.max(this.oppCounter, Math.floor(this.oppPot[0] / tp));
-        if (net >= 18 && net + pend - answer >= this.oppNeed)
-          return fire(opt, "kill", `${net} garbage${tail}; even their best chain (${answer}) leaves them buried`);
-        break;
-      }
+    if (versus && p.kill && bestNow !== null && Math.floor(bestNow[1] / tp) > inc && !judge) {
+      // the opponent keeps building while this chain resolves: it only kills if it still buries them after the best chain
+      // they can put together in that time
+      const net = Math.floor(bestNow[1] / tp) - inc, turns = resolveTurns(o, bestNow[2]);
+      const resp = Math.floor(this.oppResponse(turns) / tp);
+      // a Tetris player digs and cancels meanwhile: a chain that is not grown yet needs garbage to spare
+      const spare = this.vsTetris && bestNow[1] < RULES.TETRIS_GROWN * promise ? RULES.TETRIS_SPARE : 0;
+      if (net + pend - resp >= this.oppNeed + spare) return fire(bestNow, "kill", bury(net, turns, resp));
     }
 
-    // -- all clear
-    if (!p.build_only && p.all_clear_value > 0 && now.length && !(inc > 0 && this.hs[2] + Math.min(5, Math.ceil(inc / 6)) >= 12)) {
+    // -- all clear: a chain that empties the field (single pops are building moves and the search already values them)
+    if (!p.build_only && p.all_clear_value > 0 && !(inc > 0 && this.hs[2] + Math.min(5, Math.ceil(inc / 6)) >= 12)) {
       const acs = now.filter((t) => R.flags[t[0]] & 2 && t[2] >= 2);
-      if (acs.length) return fire(argmaxBy(acs, (t) => t[1]), "fire", "clears the whole field (all clear)");
+      if (acs.length) return fire(maxBy(acs, (t) => [t[1]]), "fire", "clears the whole field (all clear)");
     }
 
-    // -- early crush
-    if (versus && p.crush_moves > 0 && o.move_no < p.crush_moves && now.length) {
-      let their = Math.max(this.oppCounter, Math.floor(this.oppPot[0] / tp));
-      for (const opt of [...now].sort((a, b) => b[1] - a[1])) {
-        const g = Math.floor(opt[1] / tp) - inc;
-        if (opt[2] >= 2 && g >= p.crush_garbage && g - their >= 0.5 * this.oppNeed)
-          their = Math.max(their, Math.floor(this.oppResponse(resolveTurns(o, opt[2])) / tp));
-        if (opt[2] >= 2 && g >= p.crush_garbage && g - their >= 0.5 * this.oppNeed)
-          return fire(opt, "harass", `early crush: ${opt[2]}-chain sends ${g} before they can answer (their best about ${their})`);
-        break;
-      }
+    // -- early crush: hit before the opponent has a chain to answer with
+    if (versus && p.crush_moves > 0 && o.move_no < p.crush_moves && bestNow !== null) {
+      const g = Math.floor(bestNow[1] / tp) - inc;
+      // guides: a rush only pays if it disables them - it has to take at least half the room left in their spawn column
+      // after the best answer they can build while it resolves
+      const disables = (their: number) => bestNow[2] >= 2 && g >= p.crush_garbage && g - their >= 0.5 * this.oppNeed;
+      let their = Math.max(this.oppCounter, Math.floor(this.oppPot / tp));
+      if (disables(their)) their = Math.max(their, Math.floor(this.oppResponse(resolveTurns(o, bestNow[2])) / tp));
+      if (disables(their))
+        return fire(bestNow, "harass", `early crush: ${bestNow[2]}-chain sends ${g} before they can answer (their best about ${their})`);
     }
 
-    // -- firing first
-    const verify = versus && p.verify && this.wts[21] > 0 && this.oppNeed < 999;
-    const mayFire = (opt: Opt) => {
-      if (!verify) return true;
-      const turns = resolveTurns(o, opt[2]);
-      const resp = Math.floor(Math.trunc(this.wts[22] * this.oppResponse(turns)) / tp);
-      return Math.floor(opt[1] / tp) - inc - resp >= Math.min(this.oppNeed, FIRST_STRIKE_MARGIN);
-    };
+    // -- firing first: the opponent answers with whatever they can build while the chain resolves, so a patient style only
+    // fires unprovoked when that answer still leaves them well behind
+    const mayFire = (opt: Opt) => !verify || Math.floor(opt[1] / tp) - inc - Math.floor(this.oppResponse(resolveTurns(o, opt[2])) / tp)
+      >= Math.min(this.oppNeed, RULES.FIRST_STRIKE_MARGIN);
 
     // -- crowded board
-    const hard = this.hs[2] >= 10 || bestBuild === null;
-    const crowded = hard || this.count >= p.crowd;
-    if (!p.build_only && crowded && !(waiting && bestBuild !== null && this.hs[2] < 11)) {
-      let cand: Opt | null = null;
-      if (bestNow !== null && (bestLater === null || bestNow[1] >= 0.7 * bestLater[1] || this.hs[2] >= 10)) cand = bestNow;
-      else if (bestLater !== null) cand = bestLater;
-      if (cand !== null && (cand[2] >= 2 || bestBuild === null || this.hs[2] >= 10)) {
-        if (hard || this.count >= p.crowd + CROWD_SLACK || mayFire(cand)) return fire(cand, "fire", "board is crowded");
-      }
+    const hard = tight || bestBuild === null;
+    if (!p.build_only && (hard || this.count >= p.crowd) && !judge && !(waiting && bestBuild !== null && this.hs[2] < 11)) {
+      const cand = bestNow !== null && (bestLater === null || bestNow[1] >= 0.7 * bestLater[1] || tight) ? bestNow : bestLater;
+      if (cand !== null && (cand[2] >= 2 || hard) && (hard || this.count >= p.crowd + RULES.CROWD_SLACK || mayFire(cand)))
+        return fire(cand, "fire", "board is crowded");
     }
 
     // -- big enough, or cannot realistically grow
     if (p.build_only) {
-      if (p.fire_asap) {
-        // fire the chain the board holds now, as soon as it pops (with this pair, else along the pairs in view)
-        const full = Math.max(1, KEEP_RATIO * this.curPot[0]);
-        if (bestNow !== null && bestNow[2] >= 2 && bestNow[1] >= full && (bestLater === null || bestNow[1] >= KEEP_RATIO * bestLater[1]))
-          return fire(bestNow, "fire", "fires the chain as soon as it can");
-        if (bestLater !== null && bestLater[2] >= 2 && bestLater[1] >= full) return fire(bestLater, "fire", "fires the chain as soon as it can");
-      }
-      // build as high as it can, but fire before building costs the chain more than it adds
-      if (p.keep_fire > 0 && bestNow !== null && bestNow[2] >= 2 && bestBuild !== null) {
-        let expKeep = 0;
-        for (const m of build) expKeep = Math.max(expKeep, keep[m]);
-        if (bestNow[1] >= p.keep_fire * expKeep)
-          return fire(bestNow, "fire", `building would lose the chain (keeps ${Math.trunc(expKeep).toLocaleString("en-US")} pts at best)`);
-      }
-    } else if (waiting) {
-      // keep extending
-    } else if (bestNow !== null && bestNow[2] >= 2) {
-      if (p.fire_score && bestNow[1] >= p.fire_score && mayFire(bestNow)) return fire(bestNow, "fire", "chain is big enough for this style");
-      const grow = this.wts[11] > 0 ? badj : bpot;
-      let expPot = 0;
-      for (const m of build) expPot = Math.max(expPot, grow[m]);
-      const needCount = this.nFut > 0 || this.la > 3 ? 30 : 42;
-      if (!p.fire_score && this.count >= needCount && bestNow[1] >= 1000 && bestNow[1] * p.grow_ratio >= expPot && mayFire(bestNow))
-        return fire(bestNow, "fire", `chain cannot grow much more (expected ${Math.trunc(expPot).toLocaleString("en-US")} pts)`);
-    } else if (p.fire_score && bestNow !== null && bestNow[1] >= p.fire_score) {
-      return fire(bestNow, "fire", "pops what it can");
+      const d = this.soloFire(bestNow, bestLater, build, fire);
+      if (d !== null) return d;
+    } else if (bestNow !== null && !waiting && !judge) {
+      if (bestNow[2] >= 2) {
+        if (p.fire_score && bestNow[1] >= p.fire_score && mayFire(bestNow)) return fire(bestNow, "fire", "chain is big enough for this style");
+        if (!p.fire_score && this.count >= (nFut > 0 || this.la > 3 ? 30 : 42) && bestNow[1] >= 1000
+          && bestNow[1] * p.grow_ratio >= expPot && mayFire(bestNow))
+          return fire(bestNow, "fire", `chain cannot grow much more (expected ${points(expPot)} pts)`);
+      } else if (p.fire_score && bestNow[1] >= p.fire_score) return fire(bestNow, "fire", "pops what it can");
     }
 
-    // -- harassment
+    // -- harassment; with follow-up, an opponent already buried under incoming garbage is kept down
     const pressing = pend >= 12 && this.oppNeed - pend <= 30;
-    if (versus && (p.harass > 0 || pressing) && now.length) {
+    if (versus && (pressing || this.poke < p.harass)) {
+      // the more eager, the more of its own chain it gives up for an attack (85% of the chain has to survive at 0, 35% at
+      // 1) and the less it cares about the counter the opponent has ready
+      const eager = pressing ? 0 : p.harass;
       for (const opt of [...now].sort((a, b) => b[1] - a[1])) {
         const [m, s, c] = opt;
         const g = Math.floor(s / tp);
-        if (c < 2 || c > p.harass_max_chain || g < p.harass_min) continue;
-        const keeps = R.pot[m * 3] >= 0.85 * Math.max(1, this.curPot[0]) && this.curPot[0] > 0;
-        const roll = p.noise > 0 ? this.noise[1] : this.rng.random();
-        if (keeps && g > this.oppCounter && (pressing || roll < p.harass)) {
-          const why = pressing ? `follow-up: ${c}-chain adds ${g} to the ${pend} already falling on them`
-            : `quick ${c}-chain sends ${g} without spending the main chain`;
-          return fire(opt, "harass", why);
-        }
-        break;
+        if (c >= 2 && c <= p.harass_max_chain && g >= p.harass_min && g > (1 - eager) * this.oppCounter
+          && R.pot[m * 3] >= (0.85 - 0.5 * eager) * Math.max(1, this.curPot[0]))
+          return fire(opt, "harass", pressing ? `follow-up: ${c}-chain adds ${g} to the ${pend} already falling on them`
+            : `quick ${c}-chain sends ${g} without spending the main chain`);
       }
     }
 
     // -- build
     if (bestBuild === null) {
-      if (p.build_only) {
-        // forced: the bigger of popping now and the fire set up with the pairs in view
-        const cand = bestNow !== null && (bestLater === null || bestNow[1] >= bestLater[1]) ? bestNow : bestLater;
-        if (cand !== null) return fire(cand, "fire", "every building move tops out");
-      } else if (bestNow !== null) return fire(bestNow, "fire", "no safe building move");
-      const m = argmaxBy(safe, (mm) => R.evalv[mm]);
+      // (single player: forced, so the bigger of popping now and the fire set up with the pairs in view)
+      const cand = !p.build_only || (bestNow !== null && (bestLater === null || bestNow[1] >= bestLater[1])) ? bestNow : bestLater;
+      if (cand !== null) return fire(cand, "fire", p.build_only ? "every building move tops out" : "no safe building move");
+      const m = maxBy(safe, (mm) => [R.evalv[mm]]);
       return makeDecision({ move: m, intent: "survive", plan: [m], work, source, note: "no good move" });
     }
     let m = bestBuild;
     if (p.variety > 0 && build.length > 1) {
-      const top = bval[m];
-      const near = build.filter((mm) => bval[mm] >= top - Math.abs(top) * p.variety);
+      const near = build.filter((mm) => bval[mm] >= bval[m] - Math.abs(bval[m]) * p.variety);
       if (near.length > 1) m = near[this.rng.integers(near.length)];
     }
-    let plan = vis.pathOf(m);
-    if (!plan.length) plan = [m];
-    const ch = Math.round(bchain[m]);
-    const need = R.pot[m * 3 + 2];
-    let note = `potential now ${R.pot[m * 3 + 1]}-chain (${R.pot[m * 3].toLocaleString("en-US")} pts`;
-    note += R.pot[m * 3] > 0 ? `, ${need} blob${need !== 1 ? "s" : ""} away)` : ")";
-    if (this.nFut > 0) note += `; expects a ${ch}-chain over ${this.nFut} sampled futures`;
+    const plan = vis.pathOf(m);
+    const chain = roundEven(bchain[m]);
+    const [pot, links, need] = R.pot.subarray(m * 3, m * 3 + 3);
+    let note = `potential now ${links}-chain (${points(pot)} pts` + (pot > 0 ? `, ${need} blob${need !== 1 ? "s" : ""} away)` : ")");
+    if (nFut > 0) note += `; expects a ${chain}-chain over ${nFut} sampled futures`;
     else if (this.la > 3) note += `; peeking ${this.la} pairs ahead`;
     if (this.xOk && this.xChain[m] >= 2) {
       const total = o.colors * o.colors;
-      note += `; after the visible pairs ${Math.round(this.xOuts[m] * total)} of ${total} unseen pairs fire the ${this.xChain[m]}-chain`;
+      note += `; after the visible pairs ${roundEven(this.xOuts[m] * total)} of ${total} unseen pairs fire the ${this.xChain[m]}-chain`;
     }
     const shapes = detectForms(R.boards.subarray(m * W * H, (m + 1) * W * H));
     if (shapes.length) note += "; shape: " + shapes.join(", ");
     if (waiting) note += `; ${inc} incoming, extending the chain while theirs resolves`;
     else if (inc > 0) note += `; ${inc} incoming accepted`;
-    return makeDecision({ move: m, intent: "build", chain: ch, score: Math.trunc(bpot[m]), garbage: Math.floor(Math.trunc(bpot[m]) / tp),
-      plan, value: bval[m], note, work, source, candidates: this.cands(bval, build) });
+    const score = Math.trunc(bpot[m]);
+    return makeDecision({ move: m, chain, score, garbage: Math.floor(score / tp), plan: plan.length ? plan : [m], value: bval[m], note,
+      work, source, candidates: cands() });
+  }
+
+  // ------------------------------------------------------------------ single-player practice (build_only)
+  /** The building moves to choose from: those that survive most sampled futures and do not break a real chain. */
+  private soloMoves(build: number[]): number[] {
+    const { p, vis, nFut } = this;
+    const pot = (m: number) => Math.max(this.root.pot[m * 3], vis.fdepth[m] >= 1 ? vis.fire[m] : 0);
+    const dies = (m: number) => (nFut > 0 ? this.futDead[m] / Math.max(1, this.futCnt[m]) : vis.val[m] <= DEAD_VAL + 1 ? 1 : 0);
+    let pool = build.filter((m) => dies(m) < 0.5);
+    // Only moves that keep most of the chain (or set up a fire with the pairs in view). Sampled futures know their pairs,
+    // so they rebuild a broken chain too easily to be trusted with this
+    if ((p.keep_fire > 0 || p.fire_asap) && this.curPot[1] >= KEEP_MIN_CHAIN && pool.length) {
+      const held = pool.filter((m) => pot(m) >= KEEP_RATIO * this.curPot[0]);
+      // every move damages it: limit the damage (soloFire fires if what pops now is worth more than what is left)
+      const most = Math.max(...pool.map(pot));
+      pool = held.length ? held : pool.filter((m) => pot(m) >= KEEP_RATIO * most);
+    }
+    // then prefer moves that pop nothing
+    const quiet = pool.filter((m) => this.root.chain[m] === 0);
+    return quiet.length ? quiet : pool;
+  }
+
+  /** Fire by choice, if the options ask for it: at once (fire_asap), or before building costs the chain more than it adds
+   * (keep_fire). */
+  private soloFire(bestNow: Opt | null, bestLater: Opt | null, build: number[], fire: (o: Opt, intent: string, note: string) => Decision): Decision | null {
+    const { p, vis, nFut } = this;
+    if (p.fire_asap) {
+      // the chain the board holds now, as soon as it pops (with this pair, else along the pairs in view)
+      const full = Math.max(1, KEEP_RATIO * this.curPot[0]);
+      const why = "fires the chain as soon as it can";
+      if (bestNow !== null && bestNow[2] >= 2 && bestNow[1] >= full && (bestLater === null || bestNow[1] >= KEEP_RATIO * bestLater[1]))
+        return fire(bestNow, "fire", why);
+      if (bestLater !== null && bestLater[2] >= 2 && bestLater[1] >= full) return fire(bestLater, "fire", why);
+    }
+    if (p.keep_fire > 0 && bestNow !== null && bestNow[2] >= 2 && build.length) {
+      // what each building move is expected to still hold later: the chain it keeps, or 0 where it tops out
+      const keep = build.map((m) => (nFut > 0 ? this.futKeep[m] / Math.max(1, this.futCnt[m])
+        : vis.val[m] <= DEAD_VAL + 1 ? 0 : Math.max(vis.pot[m * 3], vis.fdepth[m] >= 1 ? vis.fire[m] : 0)));
+      const most = Math.max(...keep);
+      if (bestNow[1] >= p.keep_fire * most) return fire(bestNow, "fire", `building would lose the chain (keeps ${points(most)} pts at best)`);
+    }
+    return null;
   }
 }
 
 export class SearchAI implements Agent {
-  kind = "search";
-  game = "puyo" as const;
   name: string;
-  think_ms: number;
   rng: Rng;
   weights: Float64Array;
+  kernel = new PuyoKernel();
+  /** The opening this game: one of the preset's openers, at random (a personality may pin one). */
   opener: string | null = null;
 
   constructor(public preset: Preset, seed?: number | null, weights?: ArrayLike<number> | null) {
-    this.name = `Search AI (${preset.label})`;
-    this.think_ms = preset.think_ms;
+    this.name = preset.label;
     this.rng = new Rng(seed);
-    this.weights = weights ? Float64Array.from(weights) : sc.defaultWeights();
-    if (preset.all_clear_value > 0) this.weights[25] = preset.all_clear_value;
-    const names = (preset.openers || []).filter((n) => OPENER_NAMES.includes(n));
+    this.weights = weights ? Float64Array.from(weights) : presetWeights(preset);
+    if (preset.all_clear_value > 0) this.weights[W_ALL_CLEAR] = preset.all_clear_value;
+    const names = preset.openers.filter((n) => OPENER_NAMES.includes(n));
     if (names.length && preset.opener_value > 0) {
       this.opener = names[this.rng.integers(names.length)];
-      this.weights[26] = preset.opener_value;
-      this.weights[27] = OPENER_NAMES.indexOf(this.opener);
+      this.weights[W_OPENER] = preset.opener_value;
+      this.weights[W_OPENER_ID] = OPENER_NAMES.indexOf(this.opener);
     }
+  }
+
+  /** Take the place of another AI in a running game (another difficulty): it goes on with that one's opener. */
+  succeed(old: Agent) {
+    if (!(old instanceof SearchAI) || this.opener === null || old.opener === null) return;
+    this.opener = old.opener;
+    for (const i of [W_OPENER, W_OPENER_ID]) this.weights[i] = old.weights[i];
   }
 
   start(obs: PuyoObs, deep = false): SearchSession {
     return new SearchSession(this, obs, deep);
   }
-}
-
-export function searchAI(key: string, seed?: number | null): SearchAI {
-  return new SearchAI(PRESETS[key] || PRESETS.normal, seed);
 }

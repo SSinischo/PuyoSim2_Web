@@ -7,7 +7,7 @@ export const TLAB_BOT_STYLES: [string, string][] = [
   ["tspin", "T-Spin Specialist"],
   ["tetris", "Tetris Stacker"],
   ["pc", "Perfect-Clear Hunter"],
-  ["4wide", "4-Wide Combo"],
+  ["fourwide", "4-Wide Combo"],
   ["openers", "Opener Master"],
 ];
 
@@ -34,7 +34,7 @@ export interface TLabSettings {
   seed: number | null;
   hints: "off" | "move" | "plan";
   bot_button: boolean;
-  bot_style: "strong" | "tspin" | "tetris" | "pc" | "4wide" | "openers";
+  bot_style: string; // one of TLAB_BOT_STYLES
   opener_target: string; // opener name from openbook.NAMES or "any"
   opener_guided: boolean; // show remaining opener slots on the board
   opener_smart_bag: boolean; // deal a guaranteed buildable opening bag for the target opener
@@ -74,7 +74,6 @@ const VALID_MODES: TLabMode[] = ["live", "paused", "edit", "opener"];
 const VALID_CHALLENGES: TetrisChallengeId[] = [
   "free", "flash_sprint", "ultra_surge", "line_harvest", "cheese_carver", "spin_doctor", "combo_tower", "marathon_ascent",
 ];
-const VALID_STYLES = ["strong", "tspin", "tetris", "pc", "4wide", "openers"] as const;
 
 export function loadTLabSettings(): TLabSettings {
   const d = storage.get<Partial<TLabSettings>>(KEY, {});
@@ -97,7 +96,8 @@ export function loadTLabSettings(): TLabSettings {
   if (s.randomizer !== "bag" && s.randomizer !== "random") s.randomizer = "bag";
   if (!["ppt", "guideline", "none"].includes(s.combo_table)) s.combo_table = "ppt";
   if (!["off", "move", "plan"].includes(s.hints)) s.hints = "off";
-  if (!VALID_STYLES.includes(s.bot_style)) s.bot_style = "strong";
+  if (s.bot_style === "4wide") s.bot_style = "fourwide"; // (its name in settings saved before 2026-12-26)
+  if (!TLAB_BOT_STYLES.some(([k]) => k === s.bot_style)) s.bot_style = "strong";
   return s;
 }
 

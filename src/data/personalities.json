@@ -1,0 +1,1324 @@
+{
+ "puyo": {
+  "spec": "custom",
+  "watch": "search:strong",
+  "columns": [
+   [
+    "Thinking",
+    "Mistakes",
+    "When to fire"
+   ],
+   [
+    "Attack",
+    "All clear",
+    "Defence"
+   ],
+   [
+    "Building style"
+   ]
+  ],
+  "params": [
+   {
+    "key": "width",
+    "label": "Search width",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 2,
+    "hi": 400,
+    "step": 2,
+    "tip": "How many boards it keeps at every step of its search. Wider is stronger and slower.",
+    "suffix": " boards",
+    "options": []
+   },
+   {
+    "key": "depth",
+    "label": "Search depth",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 1,
+    "hi": 16,
+    "step": 1,
+    "tip": "How many placements ahead it searches, into random pairs beyond the three it can see.",
+    "suffix": " moves",
+    "options": []
+   },
+   {
+    "key": "futures",
+    "label": "Sampled futures",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 0,
+    "hi": 20,
+    "step": 1,
+    "tip": "How many random continuations of the queue it averages. More: steadier judgement of what a chain will grow into, and of whether its trigger colour will come.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "think_ms",
+    "label": "Thinking time limit",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 20,
+    "hi": 5000,
+    "step": 10,
+    "tip": "Upper bound on its thinking time per placement in a live game.",
+    "suffix": " ms",
+    "options": []
+   },
+   {
+    "key": "lookahead",
+    "label": "Visible pairs used",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 1,
+    "hi": 3,
+    "step": 1,
+    "tip": "How many of the three visible pairs it takes into account.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "noise",
+    "label": "Judgement noise",
+    "group": "Mistakes",
+    "kind": "float",
+    "lo": 0,
+    "hi": 3000,
+    "step": 50,
+    "tip": "Random error added to how it rates each move, in points. 0 = exact.",
+    "suffix": " pts",
+    "options": []
+   },
+   {
+    "key": "blunder",
+    "label": "Blunder chance",
+    "group": "Mistakes",
+    "kind": "float",
+    "lo": 0,
+    "hi": 0.5,
+    "step": 0.01,
+    "tip": "Chance per placement of an outright careless move.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "fire_score",
+    "label": "Fire at",
+    "group": "When to fire",
+    "kind": "int",
+    "lo": 0,
+    "hi": 200000,
+    "step": 500,
+    "tip": "Fire as soon as a chain worth this many points is ready. 0 = judge by whether the chain can still grow (the patient styles).",
+    "suffix": " pts",
+    "options": []
+   },
+   {
+    "key": "grow_ratio",
+    "label": "Patience",
+    "group": "When to fire",
+    "kind": "float",
+    "lo": 1.0,
+    "hi": 2.0,
+    "step": 0.01,
+    "tip": "With 'Fire at' 0: keep building while the chain it expects to reach is this many times the one ready now. Higher waits longer for bigger chains.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "crowd",
+    "label": "Crowded at",
+    "group": "When to fire",
+    "kind": "int",
+    "lo": 24,
+    "hi": 72,
+    "step": 1,
+    "tip": "Fire when this many blobs are on the field (72 = full).",
+    "suffix": " blobs",
+    "options": []
+   },
+   {
+    "key": "verify",
+    "label": "Check their answer first",
+    "group": "When to fire",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Before firing first, search what the opponent can build while the chain resolves, and fire only if that still leaves them buried or well behind.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "kill",
+    "label": "Go for kills",
+    "group": "When to fire",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Fire as soon as a chain would bury the opponent even after their best answer.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "harass",
+    "label": "Harassment",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 1,
+    "step": 0.05,
+    "tip": "How eagerly it sends quick small chains (pokes) that do not spend its main chain. Guides: small attacks at the opponent's weak moment (their transition, off-colours near the top) slow them down or force them to fire early.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "harass_min",
+    "label": "Smallest harassment",
+    "group": "Attack",
+    "kind": "int",
+    "lo": 1,
+    "hi": 60,
+    "step": 1,
+    "tip": "Smallest attack worth sending as harassment (6 = one row).",
+    "suffix": " garbage",
+    "options": []
+   },
+   {
+    "key": "harass_max_chain",
+    "label": "Longest harassment chain",
+    "group": "Attack",
+    "kind": "int",
+    "lo": 2,
+    "hi": 7,
+    "step": 1,
+    "tip": "Longest chain it still treats as harassment rather than its main chain.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "crush_moves",
+    "label": "Early crush window",
+    "group": "Attack",
+    "kind": "int",
+    "lo": 0,
+    "hi": 80,
+    "step": 1,
+    "tip": "Early crush (tsubushi): during its first N placements, fire a quick chain the opponent cannot answer yet, before their main chain exists. 0 = off.",
+    "suffix": " moves",
+    "options": []
+   },
+   {
+    "key": "crush_garbage",
+    "label": "Early crush size",
+    "group": "Attack",
+    "kind": "int",
+    "lo": 1,
+    "hi": 72,
+    "step": 1,
+    "tip": "Smallest early-crush attack.",
+    "suffix": " garbage",
+    "options": []
+   },
+   {
+    "key": "followup",
+    "label": "Follow-up attacks",
+    "group": "Attack",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Follow-up (oiuchi): count the garbage already on its way to the opponent, fire again to finish them while they are buried, and keep a buried opponent down with small chains.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "all_clear_value",
+    "label": "All-clear bonus",
+    "group": "All clear",
+    "kind": "int",
+    "lo": 0,
+    "hi": 60000,
+    "step": 500,
+    "tip": "Extra value it gives a line that clears the whole field, in points. Under Tsu rules an all clear adds 30 garbage (2,100 points) to the next chain; set this high to make it hunt for all clears, especially in the opening.",
+    "suffix": " pts",
+    "options": []
+   },
+   {
+    "key": "ac_caution",
+    "label": "Respect their all clear",
+    "group": "All clear",
+    "kind": "float",
+    "lo": 0,
+    "hi": 1,
+    "step": 0.05,
+    "tip": "When the opponent has an all-clear bonus waiting, their next chain sends 30 extra garbage: stay ready to answer it (guides build counters for this). 0 = ignore, 1 = full weight.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "counter",
+    "label": "Counter attacks",
+    "group": "Defence",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Answer incoming garbage with a chain that offsets it (and sends the rest back).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "absorb_rows",
+    "label": "Absorb small attacks",
+    "group": "Defence",
+    "kind": "int",
+    "lo": 0,
+    "hi": 5,
+    "step": 1,
+    "tip": "Take incoming garbage up to this many rows instead of spending a chain on it, as long as the spawn column stays low (guides: build upwards to absorb).",
+    "suffix": " rows",
+    "options": []
+   },
+   {
+    "key": "garbage_sim",
+    "label": "See garbage landing",
+    "group": "Defence",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Let the incoming garbage fall on the boards it searches when it is due, so it sees when waiting gets its chain buried.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "risk_aversion",
+    "label": "Risk aversion",
+    "group": "Defence",
+    "kind": "float",
+    "lo": -1,
+    "hi": 1,
+    "step": 0.05,
+    "tip": "0 = pure average across sampled futures (risk-neutral). Positive blends in the worst third of futures (cautious, prefers reliable lines). Negative blends in the best third (risk-seeking, chases big upside chains that depend on lucky unseen pairs).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "tetris_defence",
+    "label": "Against Tetris: build vertically",
+    "group": "Defence",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Against a Tetris player (faster, many small attacks): build towers up the sides with the edges higher than the centre, keep the spawn column well clear and see the garbage landing. Building-style values you changed yourself are kept.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "opener",
+    "label": "Opener",
+    "group": "Building style",
+    "kind": "choice",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "A named form it builds in the opening: GTR family, Yayoi, Meri, Fron, LLR, L-shaped base and more (boards from the Puyo Nexus wiki). 'Random' picks one of them every game.",
+    "suffix": "",
+    "options": [
+     [
+      "",
+      "None"
+     ],
+     [
+      "random",
+      "Random from the repertoire"
+     ],
+     [
+      "New GTR",
+      "New GTR - GTR with a bulkier, larger trigger point"
+     ],
+     [
+      "Sullen GTR",
+      "Sullen GTR - the GTR usually put on Flat Stacking"
+     ],
+     [
+      "Misuken GTR",
+      "Misuken GTR - a GTR with two trigger points"
+     ],
+     [
+      "Raised GTR",
+      "Raised GTR - a GTR one floor up"
+     ],
+     [
+      "Yayoi",
+      "Yayoi - a flat base on pillars, three colours across the bottom"
+     ],
+     [
+      "Meri",
+      "Meri - half Yayoi, half L-shaped base"
+     ],
+     [
+      "Fron",
+      "Fron - a reversible transition, LLR in reverse"
+     ],
+     [
+      "LLR",
+      "LLR - a transition built from L, L and reversed-L shapes"
+     ],
+     [
+      "L-shaped base",
+      "L-shaped base - the L-shaped base (DAA)"
+     ],
+     [
+      "Kamaitachi",
+      "Kamaitachi - a base that doubles as a Hellfire"
+     ],
+     [
+      "Kanto",
+      "Kanto - a reversible transition with a Hellfire"
+     ],
+     [
+      "DT base",
+      "DT base - a double-trigger base made of L-shapes"
+     ],
+     [
+      "Flat stacking",
+      "Flat stacking - a flat base in the bottom three rows"
+     ],
+     [
+      "Submarine",
+      "Submarine - the blue group dives under the chain"
+     ]
+    ]
+   },
+   {
+    "key": "opener_value",
+    "label": "Opener strength",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 2000,
+    "step": 50,
+    "tip": "How much each right cell of the opener is worth while the field is young (it fades out by 36 blobs). At 1000 most games finish the form; at 150 few do. Above that it costs strength.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w2",
+    "label": "Chain length value",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 600,
+    "step": 10,
+    "tip": "Points per link of its potential chain: higher favours longer chains over bigger single links.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w24",
+    "label": "Link efficiency",
+    "group": "Building style",
+    "kind": "float",
+    "lo": -300,
+    "hi": 600,
+    "step": 10,
+    "tip": "Positive: penalise links that pop more than four blobs (long, thin, efficient chains). Negative: favour powered links (5-6 blobs, double colours), which send more garbage per link and resolve faster.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w13",
+    "label": "GTR preference",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 200,
+    "step": 5,
+    "tip": "Reward for progress towards a GTR in a bottom corner.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w19",
+    "label": "Stairs / sandwich preference",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 100,
+    "step": 5,
+    "tip": "Reward for stairs and sandwich patterns.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w4",
+    "label": "Flatness",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 80,
+    "step": 0.5,
+    "tip": "Penalty per row of difference between neighbouring columns: high keeps the field flat. From Hard up, 'Bowl shape' does most of this.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w34",
+    "label": "Bowl shape",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 100,
+    "step": 1,
+    "tip": "Penalty per row the columns stray from a shallow bowl (edges a little above the centre). 0 allows towers. Levels below Hard do not use it.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w33",
+    "label": "Second trigger",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 1,
+    "step": 0.05,
+    "tip": "Values a second, separate chain that another colour would fire, next to the main one: something to harass with. Above about 0.4 its main chain suffers.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w8",
+    "label": "Deep wells",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 400,
+    "step": 5,
+    "tip": "Penalty for a column more than two rows below both neighbours.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w7",
+    "label": "Tall columns",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 600,
+    "step": 10,
+    "tip": "Penalty per row any column rises above 10.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w9",
+    "label": "Edges higher",
+    "group": "Building style",
+    "kind": "float",
+    "lo": -30,
+    "hi": 60,
+    "step": 1,
+    "tip": "Reward for the outer columns standing higher than the centre (the usual valley shape).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w6",
+    "label": "Garbage on the field",
+    "group": "Building style",
+    "kind": "float",
+    "lo": 0,
+    "hi": 200,
+    "step": 5,
+    "tip": "Penalty per garbage blob on its field: higher makes it dig garbage out sooner.",
+    "suffix": "",
+    "options": []
+   }
+  ],
+  "builtins": [
+   {
+    "id": "builtin-allclear",
+    "name": "All-Clear Hunter",
+    "base": "strong",
+    "about": "Hunts for all clears, mostly in the opening (shapes its field so one trigger clears it), then cashes the 30-garbage bonus in.",
+    "values": {
+     "all_clear_value": 20000
+    }
+   },
+   {
+    "id": "builtin-crusher",
+    "name": "Crusher",
+    "base": "strong",
+    "about": "Aggressive: harasses with quick 2-3 chains, crushes early when a hit would disable the opponent before they can answer, and follows up while they are buried.",
+    "values": {
+     "crush_moves": 40,
+     "harass": 1.0,
+     "followup": true,
+     "w33": 0.3
+    }
+   },
+   {
+    "id": "builtin-counter",
+    "name": "Counter Fighter",
+    "base": "strong",
+    "about": "Defensive: absorbs small attacks, keeps a chain ready for the opponent's all clear and finishes buried opponents.",
+    "values": {
+     "absorb_rows": 2,
+     "ac_caution": 1.0,
+     "followup": true
+    }
+   },
+   {
+    "id": "builtin-tower",
+    "name": "Tower Builder",
+    "base": "strong",
+    "about": "Builds towers, tallest at the edges, instead of a flat and compact field.",
+    "values": {
+     "w4": 1,
+     "w8": 0,
+     "w7": 40,
+     "w9": 40,
+     "w34": 0
+    }
+   },
+   {
+    "id": "builtin-power",
+    "name": "Power Chainer",
+    "base": "strong",
+    "about": "Prefers powered links (5-6 blobs, double colours) to long thin chains.",
+    "values": {
+     "w24": -150,
+     "w2": 80
+    }
+   },
+   {
+    "id": "builtin-gtr",
+    "name": "GTR Purist",
+    "base": "strong",
+    "about": "Always builds towards a GTR in the bottom corner.",
+    "values": {
+     "w13": 90,
+     "w19": 10
+    }
+   },
+   {
+    "id": "builtin-misuken",
+    "name": "Misuken GTR",
+    "base": "strong",
+    "about": "Opens with the Misuken GTR (a GTR with two trigger points), from the Puyo Nexus forms.",
+    "values": {
+     "opener": "Misuken GTR"
+    }
+   },
+   {
+    "id": "builtin-fron",
+    "name": "Fron Stacker",
+    "base": "strong",
+    "about": "Opens with Fron Style (a reversible transition, LLR in reverse).",
+    "values": {
+     "opener": "Fron"
+    }
+   },
+   {
+    "id": "builtin-kamaitachi",
+    "name": "Kamaitachi",
+    "base": "strong",
+    "about": "Opens with Kamaitachi, a base that doubles as a Hellfire.",
+    "values": {
+     "opener": "Kamaitachi"
+    }
+   },
+   {
+    "id": "builtin-flat",
+    "name": "Flat Stacker",
+    "base": "strong",
+    "about": "Flat Stacking in the bottom three rows, then builds up.",
+    "values": {
+     "opener": "Flat stacking"
+    }
+   },
+   {
+    "id": "builtin-marathon",
+    "name": "Marathon Builder",
+    "base": "builder",
+    "about": "Very patient: grows the longest chain it can before firing.",
+    "values": {
+     "crowd": 70,
+     "grow_ratio": 1.02,
+     "w2": 320
+    }
+   }
+  ],
+  "tactics": "<p>Player guides (Puyo Nexus: <i>Basics of Observation, Harassment and Strategy</i>, <i>Garbage Management: Digging and Counters</i>, <i>Special Maneuvers and Mechanics</i>; Puyo Camp: <i>An Introduction to Competitive Puyo</i>) describe the tactics these settings switch on:</p> <ul> <li><b>Harassment</b> (pokes, Napalms): small 1-3 chains that slow the opponent or force an early release, best aimed at a weak moment of their build.</li> <li><b>Early crush</b> (tsubushi): a surprise attack before the opponent has a chain to answer with.</li> <li><b>Follow-up</b> (oiuchi): attack again while the opponent is still buried, only when the first hit has disabled them.</li> <li><b>Absorbing</b>: build upwards and take a small attack rather than spending the main chain on it.</li> <li><b>Counters</b>: offset incoming garbage; a slight overflow back is better than an exact cancel.</li> <li><b>All clears</b>: clearing the field adds 30 garbage (5 rows) to the next chain, so even a small chain hits hard; against an opponent holding one, stay ready to answer.</li> <li><b>Power chains</b>: links of more than four blobs send more garbage per link and resolve faster, so a shorter powered chain can beat a longer plain one.</li> </ul>"
+ },
+ "tetris": {
+  "spec": "tcustom",
+  "watch": "tsearch:strong",
+  "columns": [
+   [
+    "Thinking",
+    "Speed and mistakes"
+   ],
+   [
+    "Attack"
+   ],
+   [
+    "Stacking",
+    "Defence"
+   ]
+  ],
+  "params": [
+   {
+    "key": "width",
+    "label": "Search width",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 1,
+    "hi": 400,
+    "step": 4,
+    "tip": "How many boards it keeps at every step of its search. Wider is stronger and slower.",
+    "suffix": " boards",
+    "options": []
+   },
+   {
+    "key": "depth",
+    "label": "Pieces searched",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 1,
+    "hi": 6,
+    "step": 1,
+    "tip": "How many of the known pieces (current and queue) it plans with.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "futures",
+    "label": "Sampled futures",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 0,
+    "hi": 24,
+    "step": 1,
+    "tip": "Random continuations beyond the queue it averages (7-bag aware). More: better judgement of setups that need pieces it cannot see yet; slower.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "extend",
+    "label": "Pieces per future",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 1,
+    "hi": 8,
+    "step": 1,
+    "tip": "Pieces each sampled future adds.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "use_hold",
+    "label": "Use hold",
+    "group": "Thinking",
+    "kind": "bool",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Consider the hold piece (swap) for every placement.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "think_ms",
+    "label": "Thinking time limit",
+    "group": "Thinking",
+    "kind": "int",
+    "lo": 20,
+    "hi": 5000,
+    "step": 10,
+    "tip": "Upper bound on thinking time per piece in a live game.",
+    "suffix": " ms",
+    "options": []
+   },
+   {
+    "key": "delay",
+    "label": "Reaction time",
+    "group": "Speed and mistakes",
+    "kind": "int",
+    "lo": 0,
+    "hi": 120,
+    "step": 1,
+    "tip": "Frames it waits before moving each new piece: its pace. 24 frames is about a top human's 1.5 pieces per second (measured on the PPT2 replay); 0 is as fast as the inputs allow.",
+    "suffix": " frames",
+    "options": []
+   },
+   {
+    "key": "noise",
+    "label": "Judgement noise",
+    "group": "Speed and mistakes",
+    "kind": "float",
+    "lo": 0,
+    "hi": 600,
+    "step": 5,
+    "tip": "Random error added to how it rates each placement. 0 = exact.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "blunder",
+    "label": "Blunder chance",
+    "group": "Speed and mistakes",
+    "kind": "float",
+    "lo": 0,
+    "hi": 0.5,
+    "step": 0.01,
+    "tip": "Chance per piece of taking one of its next-best placements instead of the best.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:attack",
+    "label": "Value of every line sent",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 300,
+    "step": 5,
+    "tip": "Extra value per line of attack, on top of the clears below: higher makes it send early and often.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:tspin2",
+    "label": "T-spin double",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 1500,
+    "step": 10,
+    "tip": "Reward for a T-spin double.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:tspin3",
+    "label": "T-spin triple",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 3000,
+    "step": 10,
+    "tip": "Reward for a T-spin triple.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:tspin1",
+    "label": "T-spin single",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 800,
+    "step": 10,
+    "tip": "Reward for a T-spin single.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:clear4",
+    "label": "Tetris (4 lines)",
+    "group": "Attack",
+    "kind": "float",
+    "lo": -200,
+    "hi": 1500,
+    "step": 10,
+    "tip": "Reward for a four-line clear.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:perfect_clear",
+    "label": "Perfect clear",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 10000,
+    "step": 100,
+    "tip": "Reward for clearing the whole field (10 lines against Tetris, 6 gauge against Puyo).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:b2b_clear",
+    "label": "Back-to-back clear",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 500,
+    "step": 5,
+    "tip": "Reward for a Tetris or T-spin while back-to-back is active (+1 line).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:back_to_back",
+    "label": "Keep back-to-back",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 300,
+    "step": 5,
+    "tip": "Value of having back-to-back active on the field.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:combo_garbage",
+    "label": "Combo",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 800,
+    "step": 10,
+    "tip": "Reward per line of combo bonus: high values make it chain clears (4-wide style).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:combo_keep",
+    "label": "Combo momentum",
+    "group": "Attack",
+    "kind": "float",
+    "lo": 0,
+    "hi": 400,
+    "step": 10,
+    "tip": "Value at the search horizon for staying mid-combo with fuel left to keep clearing.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:wasted_t",
+    "label": "Wasted T",
+    "group": "Attack",
+    "kind": "float",
+    "lo": -500,
+    "hi": 0,
+    "step": 5,
+    "tip": "Penalty for placing a T without a T-spin that clears lines (a mini T-spin that clears nothing is wasted too).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:softdrop_base",
+    "label": "Cost of a tuck or spin",
+    "group": "Speed and mistakes",
+    "kind": "float",
+    "lo": -300,
+    "hi": 0,
+    "step": 5,
+    "tip": "Time cost of a placement a hard drop cannot reach (soft drop, tuck under an overhang, spin).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:softdrop",
+    "label": "Soft-drop cost per row",
+    "group": "Speed and mistakes",
+    "kind": "float",
+    "lo": -40,
+    "hi": 0,
+    "step": 1,
+    "tip": "Added per row the piece must be soft-dropped. Higher (more negative) keeps it hard-dropping.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:clear1",
+    "label": "Singles",
+    "group": "Attack",
+    "kind": "float",
+    "lo": -400,
+    "hi": 200,
+    "step": 5,
+    "tip": "Value of a plain single (negative: avoid wasting lines).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "opener",
+    "label": "Opener",
+    "group": "Stacking",
+    "kind": "choice",
+    "lo": 0.0,
+    "hi": 1.0,
+    "step": 1.0,
+    "tip": "Named openers it builds from the first bag on (boards from four.lol and the Hard Drop wiki): 'Any' builds whichever the pieces suit.",
+    "suffix": "",
+    "options": [
+     [
+      "off",
+      "None"
+     ],
+     [
+      "all",
+      "Any (whichever the bag suits)"
+     ],
+     [
+      "TKI",
+      "TKI - a T-spin double from the first bag (TKI 3), with the Fonzie, flat-top and castle-top continuations"
+     ],
+     [
+      "DT Cannon",
+      "DT Cannon - a T-spin double straight into a T-spin triple, for an early L+S or J+Z"
+     ],
+     [
+      "PCO",
+      "PCO - the Perfect Clear Opener: a 4-line perfect clear with I on hold, recoveries when it fails"
+     ],
+     [
+      "Hachispin",
+      "Hachispin - T-spin single, T-spin triple, then a perfect clear"
+     ],
+     [
+      "MKO",
+      "MKO - stacking that leaves a perfect clear or T-spin doubles"
+     ],
+     [
+      "C-Spin",
+      "C-Spin - a T-spin triple into a T-spin double"
+     ],
+     [
+      "BT Cannon",
+      "BT Cannon - BT Cannon, C-Spin and perfect clear loop"
+     ],
+     [
+      "Mr. T-Spin's STD",
+      "Mr. T-Spin's STD - T-spin single, triple, double for an early S or Z (and the Nosomi Cannon variant)"
+     ],
+     [
+      "Albatross",
+      "Albatross - an air T-spin double, T-spin triple and T-spin double"
+     ],
+     [
+      "Gamushiro",
+      "Gamushiro - T-spin triple, T-spin double or single, perfect clear"
+     ],
+     [
+      "New DT Cannon",
+      "New DT Cannon - a 5-bag TSD, TST, TSD, Tetris, perfect clear loop based on DT Cannon"
+     ],
+     [
+      "Sailboat",
+      "Sailboat - T-spin single, single, triple"
+     ],
+     [
+      "SD PC",
+      "SD PC - T-spin single, double, then a perfect clear"
+     ],
+     [
+      "TT PC",
+      "TT PC - a T-spin triple and a perfect clear"
+     ],
+     [
+      "Black Tea Cannon",
+      "Black Tea Cannon - two T-spin doubles, then a 6 or 8-high perfect clear"
+     ],
+     [
+      "Viper",
+      "Viper - a T-spin double and an almost certain perfect clear"
+     ],
+     [
+      "Ajanba TSD",
+      "Ajanba TSD - TKI with the I one column right: two T-spin doubles in two bags, then a perfect clear chance"
+     ],
+     [
+      "Pokemino's STD",
+      "Pokemino's STD - T-spin single, triple, double for an early L or J"
+     ],
+     [
+      "Number One",
+      "Number One - an early-O opener with a T-spin double and stacked follow-ups"
+     ],
+     [
+      "Pelican",
+      "Pelican - an early S, Z or T opener: T-spin double then T-spin triple"
+     ],
+     [
+      "Hummingbird",
+      "Hummingbird - an early S, Z or T opener with a T-spin double and a T-spin triple"
+     ]
+    ]
+   },
+   {
+    "key": "w:opener",
+    "label": "Opener strength",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": 0,
+    "hi": 1000,
+    "step": 10,
+    "tip": "Value of each placement that keeps the field on one of the opener's boards.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:tslot2",
+    "label": "T-spin double setups",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": 0,
+    "hi": 800,
+    "step": 10,
+    "tip": "Value of a T-spin double slot on the field while a T is coming.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:tslot3",
+    "label": "T-spin triple setups",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": 0,
+    "hi": 2000,
+    "step": 10,
+    "tip": "Value of a T-spin triple twist on the field while a T is coming.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:tst_shape",
+    "label": "T-spin triple structures",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": -100,
+    "hi": 600,
+    "step": 10,
+    "tip": "Value per line of a T-spin triple structure still being built, so it works towards one (negative: it builds them only by the way).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:well_depth",
+    "label": "Tetris well depth",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": 0,
+    "hi": 200,
+    "step": 1,
+    "tip": "Value per row of the well (a column kept open for an I piece).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:wide_well",
+    "label": "Wide-well rows",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": 0,
+    "hi": 1000,
+    "step": 10,
+    "tip": "Value per row of a wide well (4-wide combo stacking); set the width below.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:wide_target",
+    "label": "Wide-well target height",
+    "group": "Stacking",
+    "kind": "int",
+    "lo": 6,
+    "hi": 20,
+    "step": 1,
+    "tip": "How many rows tall it tries to stack the wide well before unleashing the combo.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:wide_width",
+    "label": "Wide-well width",
+    "group": "Stacking",
+    "kind": "int",
+    "lo": 0,
+    "hi": 6,
+    "step": 1,
+    "tip": "Columns of the wide well (0 = off).",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:wide_col",
+    "label": "Wide-well first column",
+    "group": "Stacking",
+    "kind": "int",
+    "lo": 0,
+    "hi": 9,
+    "step": 1,
+    "tip": "Leftmost column of the wide well.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:wide_inside",
+    "label": "Wide-well clutter",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": -1000,
+    "hi": 0,
+    "step": 10,
+    "tip": "Penalty per cell inside the wide well beyond the 3-cell residual a combo starts from.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:bumpiness",
+    "label": "Flatness",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": -100,
+    "hi": 0,
+    "step": 1,
+    "tip": "Penalty per row of difference between neighbouring columns.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:cavity",
+    "label": "Holes",
+    "group": "Stacking",
+    "kind": "float",
+    "lo": -600,
+    "hi": 0,
+    "step": 5,
+    "tip": "Penalty per covered hole.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:height",
+    "label": "Stack height",
+    "group": "Defence",
+    "kind": "float",
+    "lo": -200,
+    "hi": 0,
+    "step": 1,
+    "tip": "Penalty per row of stack height.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:jeopardy",
+    "label": "Danger awareness",
+    "group": "Defence",
+    "kind": "float",
+    "lo": -200,
+    "hi": 0,
+    "step": 1,
+    "tip": "Penalty for stack height plus incoming garbage near the top.",
+    "suffix": "",
+    "options": []
+   },
+   {
+    "key": "w:garbage_cancel",
+    "label": "Cancel incoming garbage",
+    "group": "Defence",
+    "kind": "float",
+    "lo": 0,
+    "hi": 400,
+    "step": 5,
+    "tip": "Reward per incoming garbage line its clears cancel.",
+    "suffix": "",
+    "options": []
+   }
+  ],
+  "builtins": [
+   {
+    "id": "tbuiltin-spin",
+    "name": "Spin Doctor",
+    "base": "tspin",
+    "about": "Lives for T-spin triples: values TST setups above everything and keeps back-to-back.",
+    "values": {
+     "w:tslot3": 1500,
+     "w:tspin3": 2400,
+     "w:tst_shape": 300,
+     "w:b2b_clear": 350
+    }
+   },
+   {
+    "id": "tbuiltin-tetris",
+    "name": "Tetris Purist",
+    "base": "tetris",
+    "about": "Clean stack, one well on the side, nothing but Tetrises.",
+    "values": {
+     "w:tspin2": 0,
+     "w:tspin1": 0,
+     "w:clear4": 900,
+     "w:clear1": -300
+    }
+   },
+   {
+    "id": "tbuiltin-combo",
+    "name": "Combo King",
+    "base": "fourwide",
+    "about": "Keeps a 4-wide well in the middle and chains combos down it.",
+    "values": {
+     "w:combo_garbage": 750,
+     "w:combo_keep": 260,
+     "w:wide_well": 900,
+     "w:wide_target": 20
+    }
+   },
+   {
+    "id": "tbuiltin-pc",
+    "name": "Perfect-Clear Hunter",
+    "base": "pc",
+    "about": "Keeps the field very low and looks for perfect clears at every chance.",
+    "values": {
+     "w:perfect_clear": 9000
+    }
+   },
+   {
+    "id": "tbuiltin-turtle",
+    "name": "Turtle",
+    "base": "defensive",
+    "about": "Defensive with even more weight on cancelling and on clearing before garbage rises.",
+    "values": {
+     "w:garbage_cancel": 220,
+     "w:jeopardy": -90
+    }
+   },
+   {
+    "id": "tbuiltin-speed",
+    "name": "Speed Demon",
+    "base": "hard",
+    "about": "Plays as fast as its inputs allow and sends on every chance; slips now and then.",
+    "values": {
+     "delay": 0,
+     "w:attack": 90,
+     "blunder": 0.02
+    }
+   },
+   {
+    "id": "tbuiltin-casual",
+    "name": "Casual",
+    "base": "normal",
+    "about": "A relaxed pace with no T-spins and the occasional mistake.",
+    "values": {
+     "delay": 45,
+     "w:tslot2": 0,
+     "w:tslot3": 0,
+     "w:tspin1": 0,
+     "w:tspin2": 0,
+     "w:tspin3": 0,
+     "w:wasted_t": 0,
+     "noise": 60.0
+    }
+   }
+  ],
+  "tactics": "<p>Competitive guides (four.lol, Hard Drop wiki, the Tetris FAQ) and Cold Clear's evaluation describe what these settings trade:</p> <ul> <li><b>T-spins and back-to-back</b>: a T-spin double sends 4 lines (3 gauge against Puyo), a triple 6, and keeping back-to-back adds a line to every Tetris or T-spin.</li> <li><b>Tetrises</b>: a clean stack with one open well column, cleared four lines at a time.</li> <li><b>4-wide combos</b>: four empty columns in the middle and combos of single clears; strong in Tetris versus (combo 9+ sends 4-5 lines each), weaker against Puyo (smaller combo gauge).</li> <li><b>Perfect clears</b>: 10 lines against Tetris; the PC opener succeeds about 85% of the time with an I held.</li> <li><b>Defence</b>: line clears cancel incoming garbage first (Tetris-vs-Tetris values even against Puyo).</li> </ul>"
+ }
+}

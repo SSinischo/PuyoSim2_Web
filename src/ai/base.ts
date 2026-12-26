@@ -3,7 +3,8 @@
  * best() can be read at any time. */
 import { getHeights, legalList } from "../puyo/core";
 import { W, MOVE_X, MOVE_ROT } from "../puyo/rules";
-import type { AnyDecision, Decision, Obs, PuyoObs, Game } from "../types";
+import { clearText, fallbackTDecision } from "../tetris/decision";
+import type { AnyDecision, Decision, Obs, PuyoObs } from "../types";
 import { makeDecision } from "../types";
 
 export interface Session {
@@ -13,22 +14,17 @@ export interface Session {
 
 export interface Agent {
   name: string;
-  kind: string;
-  game: Game;
-  think_ms: number;
-  delay_frames?: number;
-  fast_delay_frames?: number;
   start(obs: Obs, deep?: boolean): Session;
+  /** The opener the user picked for it. */
   set_opener?(choice: string): void;
+  /** Take the place of another AI in a running game (another difficulty). */
+  succeed?(old: Agent): void;
 }
-
-export const decX = (d: Decision) => MOVE_X[d.move];
-export const decRot = (d: Decision) => MOVE_ROT[d.move];
 
 export function summary(d: AnyDecision): string {
   let s = d.intent.toUpperCase();
   if (d.kind === "tetris") {
-    const c = clearTextOf(d);
+    const c = clearText(d);
     if (c) s += "  " + c;
     if (d.attack) s += `  ${d.attack} line${d.attack !== 1 ? "s" : ""}`;
   } else {
@@ -39,12 +35,6 @@ export function summary(d: AnyDecision): string {
   if (d.win !== null && d.win !== undefined) s += `  win ${Math.round(d.win * 100)}%`;
   return s;
 }
-
-let clearTextImpl: (d: any) => string = () => "";
-export function setClearText(f: (d: any) => string) {
-  clearTextImpl = f;
-}
-export const clearTextOf = (d: any) => clearTextImpl(d);
 
 /** A safe legal move without any search: the lowest reachable column, away from the spawn column. */
 export function fallbackDecision(obs: PuyoObs, note = "fallback"): Decision {
@@ -61,4 +51,9 @@ export function fallbackDecision(obs: PuyoObs, note = "fallback"): Decision {
   let best = legal[0];
   for (const m of legal) if (cost(m) < cost(best)) best = m;
   return makeDecision({ move: best, intent: "fallback", note });
+}
+
+/** The same for either game. */
+export function fallback(obs: Obs, note: string): AnyDecision {
+  return obs.kind === "tetris" ? fallbackTDecision(obs, note) : fallbackDecision(obs, note);
 }

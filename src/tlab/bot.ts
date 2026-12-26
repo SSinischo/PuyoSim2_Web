@@ -1,18 +1,10 @@
 /** Background Tetris search AI worker for Tetris Lab hints, plan preview and instant Bot move. */
 import { AgentProxy, ThinkJob } from "../ai/controller";
 import { resolveSpec } from "../ai/agents";
-import { TPRESETS, moveLabel } from "../tetris/search";
+import { TPRESETS } from "../tetris/presets";
+import { moveLabel } from "../tetris/decision";
 import { randomSeed } from "../util/rng";
 import type { TDecision, TObs } from "../types";
-
-export const BOT_STYLES: [string, string][] = [
-  ["strong", "Strong (All-round)"],
-  ["tspin", "T-Spin Specialist"],
-  ["tetris", "Tetris Stacker"],
-  ["pc", "Perfect-Clear Hunter"],
-  ["4wide", "4-Wide Combo"],
-  ["openers", "Opener Master"],
-];
 
 const THINK_MS = 1800;
 

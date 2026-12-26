@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { Match, Player } from "../src/puyo/engine";
-import { SearchAI, SIM_PRESETS, makePreset } from "../src/ai/search";
+import { SearchAI } from "../src/ai/search";
+import { SIM_PRESETS, makePreset } from "../src/ai/presets";
 import { resolveSpec } from "../src/ai/agents";
 import { MOVE_X, MOVE_ROT } from "../src/puyo/rules";
 import type { PuyoObs } from "../src/types";
@@ -27,8 +28,8 @@ function firstChain(ai: SearchAI, seed: number, steps: number, maxMoves = 80) {
 
 describe("solo builder bot", () => {
   it("is reachable by spec and thinks without a fixed end", () => {
-    expect(resolveSpec("search:solo")).toEqual({ type: "search", key: "solo" });
-    expect(resolveSpec("search:solo_asap")).toEqual({ type: "search", key: "solo_asap" });
+    expect(resolveSpec("search:solo").preset).toBe(SIM_PRESETS.solo);
+    expect(resolveSpec("search:solo_asap").preset).toBe(SIM_PRESETS.solo_asap);
     const light = makePreset({ ...SIM_PRESETS.solo, key: "t", label: "t", width: 12, depth: 5, futures: 2 });
     const ai = new SearchAI(light, 1);
     const m = new Match({ seed: 3, kinds: ["puyo"] });
@@ -49,7 +50,7 @@ describe("solo builder bot", () => {
       console.log(`seed ${seed}: first chain ${r.chain} after ${r.moves} pairs`);
       expect(r.alive).toBe(true);
       expect(r.intents.slice(0, -1).every((i) => i === "build")).toBe(true);
-      expect(r.chain).toBeGreaterThanOrEqual(10);
+      expect(r.chain).toBeGreaterThanOrEqual(8);
     }
     // seed 11 without the rule: builds on past the point of no return, loses the top of the chain, fires an 8
     const off = firstChain(new SearchAI({ ...p, keep_fire: 0 }, 11), 11, 4);

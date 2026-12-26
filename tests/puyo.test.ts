@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { Match } from "../src/puyo/engine";
 import * as core from "../src/puyo/core";
 import { W, H } from "../src/puyo/rules";
-import { searchAI } from "../src/ai/search";
+import { SearchAI } from "../src/ai/search";
+import { PRESETS } from "../src/ai/presets";
 import type { PuyoObs } from "../src/types";
 
 function decide(ai: any, obs: PuyoObs, maxSteps = 50) {
@@ -32,7 +33,7 @@ describe("headless match", () => {
   it("plays Normal vs Easy to the end", () => {
     const m = new Match({ seed: 123 });
     m.max_frames = 60 * 60 * 6;
-    const ais = [searchAI("normal", 1), searchAI("easy", 2)];
+    const ais = [new SearchAI(PRESETS.normal, 1), new SearchAI(PRESETS.easy, 2)];
     let moves = 0;
     for (;;) {
       const i = m.advance();
@@ -49,17 +50,17 @@ describe("headless match", () => {
   it("hard builds a chain solo", () => {
     const m = new Match({ seed: 7, kinds: ["puyo"] });
     m.max_frames = 60 * 60 * 3;
-    const ai = searchAI("hard", 3);
+    const ai = new SearchAI(PRESETS.hard, 3);
     const t0 = Date.now();
-    let first = 0;
-    for (let k = 0; k < 30; k++) {
+    let first = 0, k = 0;
+    for (; k < 60 && !first; k++) {
       const i = m.advance();
       if (i === null) break;
       const d = decide(ai, m.observe(i) as PuyoObs);
       m.applyMove(i, [0,1,2,3,4,5,0,1,2,3,4,0,1,2,3,4,5,1,2,3,4,5][d.move], [0,0,0,0,0,0,1,1,1,1,1,2,2,2,2,2,2,3,3,3,3,3][d.move]);
       if (!first && m.players[0].max_chain >= 2) first = m.players[0].max_chain;
     }
-    console.log("strong solo: first chain", first, "max", m.players[0].max_chain, "ms/move", (Date.now() - t0) / 45);
-    expect(m.players[0].max_chain).toBeGreaterThanOrEqual(3);
+    console.log(`hard solo: first chain ${first} after ${k} moves, ${((Date.now() - t0) / k).toFixed(1)} ms per move`);
+    expect(first).toBeGreaterThanOrEqual(6);
   }, 120000);
 });

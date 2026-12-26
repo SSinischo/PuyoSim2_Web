@@ -1,65 +1,45 @@
-/** Player specs ("search:<preset>", "custom:<id>", "tsearch:<preset>", "tcustom:<id>") -> agent configs that
- * can be sent to a worker, and the agents built from them (session.make_agent). */
-import { PRESETS, SIM_PRESETS, SearchAI } from "./search";
-import { TPRESETS, TetrisSearchAI } from "../tetris/search";
-import { Personality, PUYO_KIND, TETRIS_KIND, findPersonality, puyoAgent, tetrisAgent } from "./personality";
-import type { Agent } from "./base";
+/** Player specs: "search:6.5" and "search:aggressive:6.5" (a difficulty, optionally in a playing style), "search:strong"
+ * (a named level), "custom:<id>" (a personality), and "tsearch:" / "tcustom:" for Tetris. This module turns them into data
+ * a worker builds the AI from (thinker.ts), so that the page itself does not load the searches. */
+import { PRESETS, Preset, SCALE, SIM_PRESETS } from "./presets";
+import { TPRESETS, TPreset, TSCALE } from "../tetris/presets";
+import { PUYO_KIND, TETRIS_KIND, findPersonality, puyoPreset, puyoWeights, tetrisPreset } from "./personality";
 import type { Game } from "../types";
 
 export type AgentConfig =
-  | { type: "search"; key: string }
-  | { type: "custom"; p: Personality }
-  | { type: "tsearch"; key: string }
-  | { type: "tcustom"; p: Personality };
+  | { game: "puyo"; name: string; preset: Preset; weights?: Float64Array }
+  | { game: "tetris"; name: string; preset: TPreset };
 
-/** The config for a spec; unknown specs give the normal search AI of the game. */
-export function resolveSpec(spec: string, game: Game = "puyo"): AgentConfig {
+const parts = (spec: string): [string, string] => {
   const [kind, ...rest] = (spec || "").split(":");
-  const arg = rest.join(":");
-  if (kind === "custom") {
-    const p = findPersonality(PUYO_KIND, arg);
-    if (p && game === "puyo") return { type: "custom", p };
-  }
-  if (kind === "tcustom") {
-    const p = findPersonality(TETRIS_KIND, arg);
-    if (p && game === "tetris") return { type: "tcustom", p };
-  }
-  if (game === "tetris") return { type: "tsearch", key: kind === "tsearch" && arg in TPRESETS ? arg : "normal" };
-  return { type: "search", key: kind === "search" && (arg in PRESETS || arg in SIM_PRESETS) ? arg : "normal" };
-}
-
-export function buildAgent(cfg: AgentConfig, seed?: number | null): Agent {
-  switch (cfg.type) {
-    case "custom":
-      return puyoAgent(cfg.p, seed);
-    case "tcustom":
-      return tetrisAgent(cfg.p, seed);
-    case "tsearch":
-      return new TetrisSearchAI(TPRESETS[cfg.key] || TPRESETS.normal, seed);
-    default:
-      return new SearchAI(PRESETS[cfg.key] || SIM_PRESETS[cfg.key] || PRESETS.normal, seed);
-  }
-}
+  return [kind, rest.join(":")];
+};
 
 export function specGame(spec: string): Game | null {
-  const kind = (spec || "").split(":")[0];
-  if (kind === "tsearch" || kind === "tcustom") return "tetris";
-  if (kind === "search" || kind === "custom") return "puyo";
-  return null;
+  const kind = parts(spec)[0];
+  return kind === "tsearch" || kind === "tcustom" ? "tetris" : kind === "search" || kind === "custom" ? "puyo" : null;
 }
 
-export function specLabel(spec: string): string {
-  const [kind, ...rest] = (spec || "").split(":");
-  const arg = rest.join(":");
-  if (kind === "custom") {
-    const p = findPersonality(PUYO_KIND, arg);
-    return p ? `Custom AI (${p.name})` : "missing personality";
+/** "search:aggressive:6.5" -> ["search:aggressive:", 6.5]: an AI whose difficulty can be set, and the difficulty; the
+ * first part plus a number is a spec again. null for every other player. */
+export function splitLevel(spec: string): [string, number] | null {
+  const [kind, arg] = parts(spec);
+  const got = kind === "search" ? SCALE.split(arg) : kind === "tsearch" ? TSCALE.split(arg) : null;
+  return got && [got[0] ? `${kind}:${got[0]}:` : `${kind}:`, got[1]];
+}
+
+/** What plays a spec; unknown specs give the normal search AI of the game. */
+export function resolveSpec(spec: string, game: Game = "puyo"): AgentConfig {
+  const [kind, arg] = parts(spec);
+  const own = kind === "tcustom" || kind === "custom";
+  if (game === "tetris") {
+    const p = own ? findPersonality(TETRIS_KIND, arg) : null;
+    if (p) return { game, name: `Custom Tetris AI (${p.name})`, preset: tetrisPreset(p) };
+    const preset = (kind === "tsearch" && TSCALE.find(arg)) || TPRESETS.normal;
+    return { game, name: `Tetris AI (${preset.label})`, preset };
   }
-  if (kind === "search" && arg in PRESETS) return `Search AI (${PRESETS[arg].label})`;
-  if (kind === "tsearch") return arg in TPRESETS ? `Tetris AI (${TPRESETS[arg].label})` : "Tetris AI (Normal)";
-  if (kind === "tcustom") {
-    const p = findPersonality(TETRIS_KIND, arg);
-    return p ? `Custom Tetris AI (${p.name})` : "missing personality";
-  }
-  return "Search AI (Normal)";
+  const p = own ? findPersonality(PUYO_KIND, arg) : null;
+  if (p) return { game, name: `Custom AI (${p.name})`, preset: puyoPreset(p), weights: puyoWeights(p) };
+  const preset = (kind === "search" && (SCALE.find(arg) || SIM_PRESETS[arg])) || PRESETS.normal;
+  return { game, name: `Search AI (${preset.label})`, preset };
 }

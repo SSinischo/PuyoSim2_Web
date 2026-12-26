@@ -11,7 +11,6 @@ export const FORMS: [string, string[], string, number, boolean][] = [
   ["stairs", ["ABC.", "ABC.", "ABCD", "BCDD"], "any", 1.0, false],
   ["sandwich", ["A.", "BB", "BA", "AA"], "any", 1.0, true],
 ];
-export const MAX_CELLS = 24;
 
 /** Openers: base boards of named forms, as Puyo Nexus shows them in its chain simulator. */
 export const OPENERS: [string, string, string][] = [
@@ -78,23 +77,9 @@ for (const [name, rows, anchor, weight, naming] of allForms()) {
   }
 }
 
-export const F_T = PLACEMENTS.length;
-export const F_CELLS = new Int8Array(F_T * MAX_CELLS * 3); // [t][i][x,y,letter]
-export const F_N = new Int32Array(F_T);
-export const F_W = new Float64Array(F_T);
-export const F_KIND = new Int32Array(F_T); // 0 = corner form (GTR), 1 = stairs / sandwich, 2 + k = opener k
-export const N_KINDS = 2 + OPENERS.length;
-PLACEMENTS.forEach(([name, cells, w], t) => {
-  F_N[t] = cells.length;
-  F_W[t] = w;
-  const oi = OPENER_NAMES.indexOf(name);
-  F_KIND[t] = oi >= 0 ? 2 + oi : name === "GTR" ? 0 : 1;
-  cells.forEach((c, i) => {
-    F_CELLS[(t * MAX_CELLS + i) * 3] = c[0];
-    F_CELLS[(t * MAX_CELLS + i) * 3 + 1] = c[1];
-    F_CELLS[(t * MAX_CELLS + i) * 3 + 2] = c[2];
-  });
-});
+/** The number the kernel knows each form by: 0 = corner form (GTR), 1 = stairs and sandwich, 2 + k = opener k.
+ * PLACEMENTS is sorted by it. */
+export const FORM_KINDS = new Map([["GTR", 0], ["stairs", 1], ["sandwich", 1], ...OPENER_NAMES.map((n, k) => [n, 2 + k] as [string, number])]);
 
 /** Number of template cells the board fills consistently, or -1 if any cell contradicts it. */
 export function matchForm(board: Board, cells: [number, number, number][]): number {

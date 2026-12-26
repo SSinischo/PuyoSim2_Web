@@ -46,6 +46,11 @@ input[type=checkbox] { width: 16px; height: 16px; accent-color: #2f6fd6; margin:
 .grid { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px; align-items: center; }
 .row { display: flex; gap: 6px; align-items: center; }
 .row > * { min-width: 0; }
+.picker { display: grid; gap: 6px; min-width: 0; }
+.grid > .picker { grid-column: 1 / -1; }
+.level { display: flex; gap: 8px; align-items: center; }
+.level input[type=range] { flex: 1; min-width: 60px; accent-color: #2f6fd6; }
+.level input[type=number] { width: 64px; }
 .grow { flex: 1; }
 .muted { color: var(--ink2); }
 .note { color: var(--warn); }

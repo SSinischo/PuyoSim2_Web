@@ -3,7 +3,8 @@
 import {
   PersonalityKind, Personality, PUYO_KIND, TETRIS_KIND, loadAll, saveUser, newId, personalityValue, Param,
 } from "../ai/personality";
-import { h, section, select, setOptions, setValue, optionValue, showHelp, escapeHtml } from "./dom";
+import { h, section, select, optionValue, showHelp } from "./dom";
+import { PlayerPicker, levelChoices } from "./picker";
 
 export class PersonalitiesTabs {
   el: HTMLDivElement;
@@ -22,6 +23,9 @@ export class PersonalitiesTabs {
     this.el = h("div", { style: { flex: "1", display: "flex", flexDirection: "column", minHeight: "0" } }, tabs, holder);
   }
 }
+
+/** What the specs of the search AI a personality is based on start with. */
+const specOf = (kind: PersonalityKind) => (kind.game === "tetris" ? "tsearch:" : "search:");
 
 class PersonalitiesPage {
   el: HTMLDivElement;
@@ -50,7 +54,7 @@ class PersonalitiesPage {
     this.items.innerHTML = "";
     for (const p of this.list) {
       const it = h("div", { class: "item" }, h("div", {}, p.name + (p.builtin ? "" : "  ✎")),
-        h("div", { class: "sub" }, `${this.kind.baseLabel(p.base)}${p.builtin ? " · built in" : ""}`));
+        h("div", { class: "sub" }, `${this.kind.scale.find(p.base)?.label ?? "Strong"}${p.builtin ? " · built in" : ""}`));
       it.onclick = () => this.select(p.id);
       it.dataset.id = p.id;
       this.items.append(it);
@@ -168,13 +172,16 @@ class PersonalitiesPage {
       this.dirty = true;
       this.renderMarks();
     };
-    const base = select(this.kind.baseOrder.map((k) => [k, this.kind.baseLabel(k)] as [string, string]), p.base);
-    base.disabled = ro;
-    base.onchange = () => {
-      p.base = optionValue(base);
+    const kind = specOf(this.kind);
+    const onBase = () => {
+      p.base = base.spec.slice(kind.length);
       this.dirty = true;
       this.render();
     };
+    const base = new PlayerPicker("The search AI it starts from: every setting you do not change follows it.", onBase, onBase);
+    base.setChoices(levelChoices(this.kind.game));
+    base.show(kind + p.base) || base.show(`${kind}strong`);
+    base.enable(!ro);
     const about = h("input", { type: "text", disabled: ro, placeholder: "what it does", style: { flex: "1" } }) as HTMLInputElement;
     about.value = p.about;
     about.oninput = () => {
@@ -198,7 +205,7 @@ class PersonalitiesPage {
       this.onPlay(this.kind, spec, true);
     } }, "Watch vs Strong");
     const head = section(ro ? "Built-in personality (read-only)" : "Personality");
-    head.append(h("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } }, h("span", {}, "Name"), name, h("span", {}, "Base level"), base),
+    head.append(h("div", { class: "row", style: { flexWrap: "wrap", gap: "8px" } }, h("span", {}, "Name"), name, h("span", {}, "Based on"), base.el),
       h("div", { class: "row", style: { marginTop: "8px" } }, h("span", {}, "About"), about),
       h("div", { class: "row", style: { marginTop: "10px", flexWrap: "wrap" } }, bReset, bSave, bPlay, bWatch,
         h("button", { class: "help", tip: "Where the tactics come from", onclick: () => showHelp("Tactics", this.kind.tactics) }, "?")));

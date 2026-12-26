@@ -2,7 +2,7 @@
 import * as core from "../puyo/core";
 import { Player, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, DX } from "../puyo/engine";
 import { W, H, VIS, MOVE_X, MOVE_ROT, SPAWN_X, SPLIT_DELAY, garbageFallCells, freeFallCells, Board } from "../puyo/rules";
-import type { Trigger } from "../ai/search";
+import type { Trigger } from "../ai/trigger";
 import {
   theme, BLOB, rgba, lighter, darker, mix, font, roundRect, ellipse, radial, linear, textIn, styledText, Rect, RGB,
 } from "./draw";
