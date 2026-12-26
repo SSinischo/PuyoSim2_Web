@@ -197,48 +197,8 @@ export function gravity(b: Board, fall: Int8Array): number {
   return mx;
 }
 
-/** Allocation-free resolve for search (no per-cell fall distances). info[0]=chain reached,
- * info[1]=blobs popped, info[2]=board empty. Returns the score. */
-export function resolveFast(b: Board, mark: Int8Array, grp: Int16Array, info: Int32Array, startChain: number): number {
-  let chain = startChain;
-  let total = 0;
-  let popped = 0;
-  for (;;) {
-    const s = findPopsG(b, mark, chain + 1, grp);
-    const n = lastPopped;
-    if (n === 0) break;
-    chain++;
-    total += s;
-    popped += n;
-    for (let x = 0; x < W; x++) {
-      let w = 0;
-      const o = x * H;
-      for (let y = 0; y < H; y++) {
-        if (mark[o + y] !== 0) {
-          b[o + y] = 0;
-          mark[o + y] = 0;
-        } else {
-          const c = b[o + y];
-          if (c !== 0) {
-            if (w !== y) {
-              b[o + w] = c;
-              b[o + y] = 0;
-            }
-            w++;
-          }
-        }
-      }
-    }
-  }
-  info[0] = chain;
-  info[1] = popped;
-  let empty = 1;
-  for (let x = 0; x < W; x++) if (b[x * H] !== 0) empty = 0;
-  info[2] = empty;
-  return total;
-}
-
-/** Run a whole chain (see resolveFast). startChain = steps already done this turn. */
+/** Run a whole chain and return its score. startChain = steps already done this turn.
+ * info[0] = chain reached, info[1] = blobs popped, info[2] = board empty. */
 export function resolve(b: Board, mark: Int8Array, fall: Int8Array, info: Int32Array, startChain: number): number {
   let chain = startChain;
   let total = 0;

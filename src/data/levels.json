@@ -236,18 +236,6 @@
     "tuned": 1.0
    }
   ],
-  "order": [
-   "beginner",
-   "easy",
-   "normal",
-   "hard",
-   "strong",
-   "aggressive",
-   "builder",
-   "openers",
-   "max",
-   "cheater"
-  ],
   "scale": {
    "ladder": [
     "beginner",
@@ -696,23 +684,6 @@
     "variety": 0.0,
     "cheat": true
    }
-  ],
-  "order": [
-   "beginner",
-   "easy",
-   "normal",
-   "hard",
-   "strong",
-   "tspin",
-   "tetris",
-   "fourwide",
-   "pc",
-   "aggressive",
-   "defensive",
-   "openers",
-   "max",
-   "cheater",
-   "replay"
   ],
   "scale": {
    "ladder": [

@@ -276,7 +276,7 @@ export class AIController {
   /** True while the piece should hover: still thinking and about to be hemmed in or to land. */
   wantsHold(m: Match): boolean {
     const p = m.players[this.idx];
-    if (p.phase !== PH_FALL || p.piece === null || this.job === null || this.job.done) return false;
+    if (p.phase !== PH_FALL || p.piece === null || this.job === null || this.job.done || this.decision) return false;
     if (p.kind === "tetris") {
       const pc = p.piece;
       return !tc.fits(p.board, pc.type, pc.rot, pc.x, pc.y - 1);
@@ -308,8 +308,12 @@ export class AIController {
       if (m.frame - p.spawn_frame < wait) return;
     }
     if (this.steer.target === null) {
-      if (this.job === null || !this.job.done) return;
-      const d = this.job.decision!;
+      // A Tetris AI plays the best placement it has found when its reaction time is over: thinking on would cost it more
+      // than it gains (Maximum lost 19-7 that way, and 69-1 on a machine three times slower)
+      const job = this.job;
+      if (!job?.decision || !(job.done || this.kind === "tetris")) return;
+      job.cancel();
+      const d = job.decision;
       this.decision = d;
       this.newDecision = true;
       if (d.kind === "tetris") (this.steer as TSteer).setTarget(d.move);

@@ -10,28 +10,56 @@ with the desktop app's search AIs, personalities, hints, chain trigger view, und
 |---|---|
 | `rules.py`, `core.py`, `engine.py` | `src/puyo/` (rules kernel, real-time and headless match engine) |
 | `tetris/rules.py`, `core.py`, `engine.py`, `steer.py` | `src/tetris/` (SRS, T-spins, attack tables, garbage, cross-play) |
-| `ai/search_core.py`, `search.py`, `forms.py`, `personality.py` | `src/ai/` (beam search over sampled futures, decision layer, presets, personalities) |
-| `tetris/search_core.py`, `search.py`, `openbook.py`, `openers.py`, `fourwide.py`, `tpersonality.py` | `src/tetris/`, `src/ai/personality.ts` |
+| `ai/bits.py`, `search_core.py`, `tetris/bitcore.py`, `search_core.py` | `kernel/` (beam searches over sampled futures, compiled to WebAssembly) |
+| `ai/search.py`, `levels.py`, `forms.py`, `personality.py` | `src/ai/` (decisions, presets, difficulty scale, personalities) |
+| `tetris/search.py`, `openbook.py`, `openers.py`, `fourwide.py`, `tpersonality.py` | `src/tetris/`, `src/ai/personality.ts` |
 | `session.py`, `settings.py`, `replay.py`, `gamestats.py` | `src/session.ts`, `src/settings.ts`, `src/replay.ts`, `src/gamestats.ts` |
 | `ui/*.py` (Qt) | `src/ui/` (canvas rendering, DOM panels) |
 
 The AIs think in Web Workers (`src/ai/worker.ts`), one per AI seat plus one for hints, so the game loop stays at
-60 fps. Because the browser searches about 2-3x slower than the desktop's numba-compiled threads, each AI gets 1.5x its
-desktop thinking time (`WEB_THINK_SCALE` in `src/ai/controller.ts`).
-
-Measured parity: Puyo Strong against Tetris Hard over the same 8 seeds won 5 of 8 in the web port and 6 of 8 in the
-desktop app (full searches). Strong solo builds and fires 9-chains as on the desktop.
+60 fps and the page itself never loads the searches.
 
 Not ported: the neural bots and their training (PyTorch on the GPU). The Neural Bots tab explains this; replays
 exported here (`.json.gz`, the desktop format) can be imported into the desktop app as training data, and desktop
 replays can be imported here.
 
-Data tables built by the desktop app at start-up (Tetris opener templates and opening book stages) are exported with
-`tools/export_from_desktop.py` into `src/data/`, so the two versions use identical tables:
+## The AIs, and keeping them up to date with the desktop app
+
+The search AIs decide exactly what the desktop app's decide. Three parts make them up:
+
+- **Data** (`src/data/*.json`): presets, weights, the difficulty scale, the personalities, Tetris opener templates and the
+  opening book, all exported from the desktop app. Nothing of it is typed in twice.
+- **The searches** (`kernel/*.ts`): AssemblyScript, compiled to WebAssembly with SIMD and embedded in
+  `src/ai/kernelData.ts`. After a change there, run `npm run kernel`. They need Safari 16.4, Chrome 91 or Firefox 89; in an
+  older browser the AIs say so and play any legal move.
+- **The decisions** (`src/ai/search.ts`, `src/tetris/search.ts`): when to fire, answer, build or follow an opener.
+
+When the desktop's AIs have changed:
 
 ```
-<desktop>/.venv/Scripts/python tools/export_from_desktop.py <desktop repo path>
+<desktop>/.venv/Scripts/python tools/export_from_desktop.py <desktop repo path>      # presets, weights, personalities, openers
+<desktop>/.venv/Scripts/python tools/decisions_from_desktop.py <desktop repo path>   # what they decide now, for the test
+npm test                                                                             # parity.test.ts names what differs
 ```
+
+`tests/parity.test.ts` lets both games' AIs decide on stored positions with the same random numbers as the desktop's and
+compares moves, values, plans and reasons, and replays whole games in this engine; what it names has to be ported by hand.
+
+Checked on 2026-12-26 against desktop commit `372dee3`: 5,478 decisions at every level and style of both games (20 differ,
+each an exact tie), and 12 whole games with 1,442 moves, identical to the end. Against the AIs this version had before
+(1 December), full thinking, each pair of games on the same pieces with the sides swapped:
+
+| New against old | Hard | Strong | Maximum |
+|---|---|---|---|
+| Puyo against Puyo | 85% (72 games) | 92% (26) | 79% (14) |
+| Tetris against Tetris | 79% (24) | 85% (62) | 63% (30) |
+| New Puyo against old Tetris | 79% (90) | 55% (110) | |
+| New Tetris against old Puyo | 81% (106) | 92% (62) | |
+
+Thinking time per move in Edge on a Ryzen 9700X: Hard 5 ms (Puyo) and 9 ms (Tetris), Strong 62 and 61 ms, Maximum 186 and
+219 ms. The desktop app uses several threads, a worker has one. A Tetris AI therefore plays the best placement it has found
+once its reaction time is over (`AIController` in `src/ai/controller.ts`): letting Maximum finish its search first lost
+19-7, and 69-1 on a machine three times slower.
 
 ## Mobile sim (`sim.html`)
 
@@ -62,7 +90,7 @@ main page is replaced by the same note.
 - **Queue and hold:** both labs' PC view draws them beside the field with the VS page's own code (`drawNextQueue`,
   `drawTetrisNext`, `drawTetrisHold`): hold at the upper left, next at the upper right. Tetris Lab does the same on phones
   and tablets, unless the layout shows the "Hold & Next" panel.
-- **Bot:** Maximum's search as a solo builder (`SIM_PRESETS.solo` in `src/ai/search.ts`: `build_only`, `keep_fire`,
+- **Bot:** Maximum's search as a solo builder (`SIM_PRESETS.solo` in `src/ai/presets.ts`: `build_only`, `keep_fire`,
   `endless`) thinks about each Live/Paused position in a worker (`src/sim/bot.ts`, loaded only when a bot option is
   on), sampling more futures until the pair is placed. It ignores garbage and builds without popping as long as the
   chain can still grow. For each building move it averages, over the sampled futures, the chain that move still holds
@@ -88,6 +116,7 @@ npm install
 npm run dev        # local server with hot reload
 npm run build      # type check and build into dist/
 npm test           # engine and AI tests (vitest)
+npm run kernel     # compile kernel/ after changing it
 ```
 
 ## Deploy

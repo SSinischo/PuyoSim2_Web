@@ -33,7 +33,6 @@ export interface TPreset {
 
 export const TPRESETS: Record<string, TPreset> = Object.fromEntries(
   D.presets.map((p) => [p.key, { ...D.defaults, ...p } as any as TPreset]));
-export const TPRESET_ORDER = D.order;
 
 /** What a playing style changes on a preset of any difficulty. */
 const restyle = (p: TPreset, s: TPreset): Partial<TPreset> => ({ style: s.style, weights: s.weights, book: s.book,

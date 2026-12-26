@@ -116,24 +116,6 @@ export function lock(b: TBoard, piece: number, rot: number, x: number, y: number
   return rows;
 }
 
-/** lock() that only counts the cleared rows (no array), for the search. */
-export function lockCount(b: TBoard, piece: number, rot: number, x: number, y: number): number {
-  const base = (piece * 4 + rot) * 8;
-  for (let k = 0; k < 4; k++) {
-    const cx = x + CELLS[base + k * 2];
-    const cy = y + CELLS[base + k * 2 + 1];
-    if (cy >= 0 && cy < H) b[cy] |= 1 << cx;
-  }
-  let n = 0;
-  let w = 0;
-  for (let r = 0; r < H; r++) {
-    if (b[r] === FULL) n++;
-    else b[w++] = b[r];
-  }
-  for (let r = w; r < H; r++) b[r] = 0;
-  return n;
-}
-
 export function countBits(m: number): number {
   let n = 0;
   while (m) {

@@ -2,9 +2,9 @@
 
     <desktop venv python> tools/decisions_from_desktop.py [path of the PuyoSim2 repo]
 
-Run it after export_from_desktop.py when the desktop's AIs have changed. It plays the AIs below on the positions of
-tests/data/positions.json, and a few openings with an AI that remembers what it is building, with the web version's random
-numbers (src/util/rng.ts), and writes tests/data/decisions.json."""
+Run it after export_from_desktop.py when the desktop's AIs or rules have changed. It lets the AIs below decide on the
+positions of tests/data/positions.json, plays a few openings with an AI that remembers what it is building, and whole games,
+all with the web version's random numbers (src/util/rng.ts), and writes tests/data/decisions.json."""
 import json
 import math
 import sys
@@ -100,6 +100,7 @@ search.THREADS = tsearch.THREADS = 1
 AIS = {"puyo": ["2.2", "hard", "6.5", "aggressive:8.8", "strong", "cheater", "builtin-crusher"],
        "tetris": ["2.5", "hard", "6.5", "tetris:8.8", "strong", "cheater", "tbuiltin-spin"]}
 OPENINGS = {"pc": 5, "openers": 8, "fourwide": 3}        # Tetris AI: seed of the game
+GAMES = [("puyo", "tetris"), ("puyo", "puyo"), ("tetris", "tetris")]
 
 
 def observation(d):
@@ -154,9 +155,39 @@ def opening(name, seed, pieces=14):
     return out
 
 
+def check(board):
+    """A number that changes with any cell of a field."""
+    h = 7
+    for v in np.asarray(board).reshape(-1).tolist():
+        h = (h * 31 + v) % 1000003
+    return h
+
+
+def state(m, i, o):
+    """What a player sees that the rules decide: time, fields, garbage, scores."""
+    return [i, m.frame, check(o.board), check(o.opp_board), o.pending, getattr(o, "incoming_final", 0) or getattr(o, "incoming", 0),
+            o.opp_pending, o.score, o.opp_score]
+
+
+def game(kinds, level, seed):
+    """A whole game between two AIs: [state, move, value] of every move, and the winner."""
+    m = Match(seed=seed, kinds=kinds)
+    ais, moves = [make(k, level, seed * 2 + i) for i, k in enumerate(kinds)], []
+    while (i := m.advance()) is not None:
+        o = m.observe(i)
+        mv, _, value, *_ = decide(ais[i], o)
+        moves.append([state(m, i, o), mv, value])
+        if kinds[i] == "tetris":
+            m.apply_tmove(i, tsearch.TMove(bool(mv[0]), *mv[1:]), ais[i].preset.delay)
+        else:
+            m.apply_move(i, int(search.MOVE_X[mv]), int(search.MOVE_ROT[mv]))
+    return dict(kinds=list(kinds), level=level, seed=seed, moves=moves, winner=m.winner)
+
+
 if __name__ == "__main__":
     positions = json.loads((HERE / "tests/data/positions.json").read_text())
-    out = {"openings": {n: {"seed": s, "moves": opening(n, s)} for n, s in OPENINGS.items()}}
+    out = {"openings": {n: {"seed": s, "moves": opening(n, s)} for n, s in OPENINGS.items()},
+           "games": [game(kinds, "hard", 3) for kinds in GAMES]}
     for game, names in AIS.items():
         out[game] = {n: [decide(make(game, n, 1000 + i), observation(d)) for i, d in enumerate(positions[game])] for n in names}
     path = HERE / "tests/data/decisions.json"

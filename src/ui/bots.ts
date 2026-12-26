@@ -8,9 +8,8 @@ placement (simulated exactly with the real rules) and pick by a policy preferenc
 <p>They are created and trained in the desktop app (<b>Bots &amp; Training</b>): self-play, practice against the search
 presets, imitation of your recorded games, a strength rating, win rates against every preset, the version list with
 rollback, and learning curves. Training runs on the GPU with PyTorch and needs the desktop app.</p>
-<p>In the browser, every <b>search AI level</b> (Beginner to Maximum, Opener master, Cheater), every <b>Tetris AI
-level and style</b>, and every <b>personality</b> you build on the AI Personalities page can play, give hints and be
-watched. Replays recorded here can be exported as <code>.json.gz</code> and imported into the desktop app, where they
+<p>In the browser, the <b>search AIs</b> of both games (difficulty 1 to 10, their styles, Opener master, Cheater) and
+every <b>personality</b> you build on the AI Personalities page can play, give hints and be watched. Replays recorded here can be exported as <code>.json.gz</code> and imported into the desktop app, where they
 can serve as training data for "learn from my games".</p>`;
 
 export class BotsPage {

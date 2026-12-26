@@ -1,0 +1,30 @@
+/** Rules that decide how much garbage falls and when. */
+import { describe, it, expect } from "vitest";
+import { Match, Player } from "../src/puyo/engine";
+import { FPS, defaultRules, targetAt } from "../src/puyo/rules";
+import { TetrisPlayer } from "../src/tetris/engine";
+
+describe("garbage rules", () => {
+  it("margin time: the points per garbage shrink every 16 seconds as in Tsu", () => {
+    const r = { ...defaultRules(), target_points: 70, margin_time: 96 };
+    const at = (s: number) => targetAt(r, s * FPS);
+    expect([0, 95, 96, 112, 128, 144, 160, 176, 192, 208].map(at)).toEqual([70, 70, 52, 35, 26, 17, 13, 8, 6, 4]);
+    expect(at(96 + 13 * 16)).toBe(at(100000)); // 14 steps, then it stays
+    expect(targetAt({ ...r, margin_time: 0 }, 1e6)).toBe(70);
+  });
+
+  it("a Tetris attack is on its way for 40 frames before it can fall on a Puyo player", () => {
+    const m = new Match({ seed: 1, kinds: ["tetris", "puyo"] });
+    const [t, p] = m.players as [TetrisPlayer, Player];
+    m.advance();
+    t.gauge = 40;
+    m.onTetrisLock(t, 0, 0, 0); // a lock without a clear ends the combo and sends the gauge
+    const sent = p.incoming;
+    expect(sent).toBeGreaterThan(0);
+    expect(p.pending).toBe(0);
+    const from = m.frame;
+    while (p.pending === 0 && m.frame < from + 100) m.tick();
+    expect(m.frame - from).toBe(40);
+    expect([p.incoming, p.pending]).toEqual([0, sent]);
+  });
+});

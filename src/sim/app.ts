@@ -767,7 +767,7 @@ export class SimApp {
     if (!this.bot || !this.botWanted() || this.s.mode === "edit" || this.g.m.over) return "";
     const d = this.botDecision();
     const think = this.bot.thinking() && this.bot.key === this.posKey;
-    const text = d ? this.bot.text() : this.posKey ? "" : "waiting for the next pair";
+    const text = this.posKey ? this.bot.text() : "waiting for the next pair";
     const n = d ? this.bot.futures() : 0;
     const status = think ? ` <small>thinking${n ? ` · ${n.toLocaleString("en-US")} futures` : "…"}</small>` : "";
     return `<div class="i-bot"><b>Bot (${this.bot.label})</b> ${text}${status}</div>`;

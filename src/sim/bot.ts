@@ -46,7 +46,7 @@ export class SimBot {
 
   decision(): Decision | null {
     const d = this.job?.decision;
-    return d && d.kind === "puyo" ? d : null;
+    return d && d.kind === "puyo" && !this.job!.error ? d : null; // (after an error it is just any legal move)
   }
 
   thinking(): boolean {
@@ -61,7 +61,7 @@ export class SimBot {
 
   text(): string {
     const d = this.decision();
-    if (!d) return "";
+    if (!d) return this.job?.error ?? "";
     let t = d.intent === "build" ? "Building" : d.intent === "fire" ? "Fires" : d.intent[0].toUpperCase() + d.intent.slice(1);
     if (d.chain) t += ` · ${d.chain}-chain`;
     if (d.score) t += ` · ${d.score.toLocaleString("en-US")} pts`;

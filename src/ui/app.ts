@@ -19,14 +19,14 @@ group bonus, score converts to garbage at 70 points each, garbage can be offset,
 shared seeded pair sequence. Garbage follows Tsu rules by default (Settings switches to Fever rules).</p>
 <p><b>Search AI.</b> Simulates every placement with the real rules kernel, searches the three visible pairs exactly, then
 beam-searches several randomly sampled futures and averages them. A decision layer chooses between building, firing,
-countering, killing and surviving, and checks the opponent's best answer before firing first. Presets run from
-Beginner to Maximum; personalities override any setting.</p>
+countering, killing and surviving, and checks the opponent's best answer before firing first. Its difficulty runs from
+1 to 10 in even steps; personalities override any setting.</p>
 <p><b>Tetris AI.</b> A beam search over the known pieces with a Cold-Clear-style evaluation, styles for T-spins,
 Tetrises, 4-wide combos and perfect clears, and an opening book of named openers (TKI, DT Cannon, PCO, MKO...).</p>
 <p><b>Training aids.</b> Hints (dashed ghosts, numbered with plan preview, improving while you wait), the chain trigger
 view (the chain that is ready and how many of the next pairs would fire it), undo, pause and step, untimed mode.</p>
-<p>The AIs think in background workers, so the game stays smooth. Everything is stored in this browser: settings,
-personalities and replays.</p>`;
+<p>The AIs think in background workers, so the game stays smooth; they need Safari 16.4, Chrome 91, Firefox 89 or newer.
+Everything is stored in this browser: settings, personalities and replays.</p>`;
 
 export class App {
   settings = new Settings();

@@ -737,9 +737,8 @@ export class TLabApp {
 
   private botLine(): string {
     if (!this.bot || !this.botWanted() || this.g.m.over) return "";
-    const d = this.botDecision();
     const think = this.bot.thinking() && this.bot.key === this.posKey;
-    const text = d ? this.bot.text() : this.posKey ? "" : "ready";
+    const text = this.posKey ? this.bot.text() : "ready";
     return `<div class="i-bot"><b>Bot (${this.bot.label})</b> ${text}${think ? " <small>…</small>" : ""}</div>`;
   }
 

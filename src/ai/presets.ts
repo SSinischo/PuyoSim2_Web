@@ -64,7 +64,6 @@ export function makePreset(o: Partial<Preset> & { key: string; label: string }):
 }
 
 export const PRESETS: Record<string, Preset> = Object.fromEntries(D.presets.map((p) => [p.key, makePreset(p as any)]));
-export const PRESET_ORDER = D.order;
 
 /** What a playing style changes on a preset of any difficulty. */
 function restyle(p: Preset, s: Preset): Partial<Preset> {
@@ -79,7 +78,6 @@ export const SCALE = new Scale(PRESETS, D.scale.ladder, D.scale.knots, D.scale.s
 
 // ----------------------------------------------------------------------------- evaluation weights
 /** What each weight is for: chainbot/ai/search_core.py, default_weights. */
-export const N_WEIGHTS = D.weights.length;
 export const W_FIRST_UNSEEN = 14, W_LOG_ABOVE = 17, W_FUTURE_FIRE = 18, W_FAT_LINKS = 24, W_ALL_CLEAR = 25, W_OPENER = 26,
   W_OPENER_ID = 27, W_OPENER_END = 28;
 

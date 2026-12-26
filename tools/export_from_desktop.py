@@ -56,7 +56,6 @@ def presets(module, cls, skip=()):
     assert all(type(getattr(p, k)) is int for p in module.PRESETS.values() for k in ints)
     s = module.SCALE
     return dict(defaults={k: v for k, v in base.items() if k not in skip}, ints=ints, presets=out,
-                order=list(module.PRESET_ORDER),
                 scale=dict(ladder=list(s.ladder), knots=[list(k) for k in s.knots], styles=list(s.styles)))
 
 

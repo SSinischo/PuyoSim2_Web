@@ -47,7 +47,7 @@ export class TLabBot {
 
   decision(): TDecision | null {
     const d = this.job?.decision;
-    return d && d.kind === "tetris" ? d : null;
+    return d && d.kind === "tetris" && !this.job!.error ? d : null; // (after an error it is just any legal move)
   }
 
   thinking(): boolean {
@@ -56,7 +56,7 @@ export class TLabBot {
 
   text(): string {
     const d = this.decision();
-    if (!d) return "";
+    if (!d) return this.job?.error ?? "";
     const mv = this.lastObs ? moveLabel(this.lastObs, d.move) : "";
     const parts = [d.intent[0].toUpperCase() + d.intent.slice(1)];
     if (mv) parts.push(mv);

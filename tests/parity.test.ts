@@ -1,9 +1,13 @@
 /** The search AIs decide what the desktop app's decide: the same move, value, plan and reasons on stored positions, with the
- * same random numbers (tools/decisions_from_desktop.py). */
+ * same random numbers, and whole games run the same (tools/decisions_from_desktop.py). */
 import { describe, it, expect } from "vitest";
 import { buildAgent } from "../src/ai/thinker";
 import { resolveSpec } from "../src/ai/agents";
 import { KERNEL_SOURCE } from "../src/ai/kernelData";
+import { Match } from "../src/puyo/engine";
+import { MOVE_ROT, MOVE_X } from "../src/puyo/rules";
+import { TSCALE } from "../src/tetris/presets";
+import { tmoveFromList } from "../src/types";
 // @ts-expect-error (a script without types)
 import { sourceHash } from "../tools/build_kernel.mjs";
 import type { AnyDecision, Game, Obs, TMove } from "../src/types";
@@ -34,6 +38,9 @@ function decide(ai: ReturnType<typeof buildAgent>, o: Obs): AnyDecision {
   return d!;
 }
 
+/** A number that changes with any cell of a field. */
+const check = (b: ArrayLike<number>) => Array.from(b).reduce((h, v) => (h * 31 + v) % 1000003, 7);
+
 function compare(d: AnyDecision, want: Stored, where: string) {
   const move = (m: number | TMove) => (typeof m === "number" ? m : [+m.hold, m.x, m.y, m.rot, m.spin]);
   const values = d.candidates.map((c) => c[1]);
@@ -61,6 +68,25 @@ describe("the same AIs as the desktop app", () => {
     it(`tetris: ${name} remembers what it is building`, () => {
       const ai = agent("tetris", name, seed);
       moves.forEach(([o, want], i) => compare(decide(ai, observation(o)), want as any as Stored, `piece ${i + 1}`));
+    });
+  }
+
+  for (const g of decisions.games) {
+    const kinds = g.kinds as Game[];
+    it(`a whole game, ${kinds.join(" against ")}: the same fields, garbage, scores, moves and winner`, () => {
+      const m = new Match({ seed: g.seed, kinds });
+      const ais = kinds.map((k, i) => agent(k, g.level, g.seed * 2 + i));
+      g.moves.forEach(([state, move, value]: any, k) => {
+        const i = m.advance()!;
+        const o = m.observe(i);
+        const incoming = o.incoming_final || (o.kind === "tetris" && o.incoming) || 0;
+        expect([i, m.frame, check(o.board), check(o.opp_board!), o.pending, incoming, o.opp_pending, o.score, o.opp_score], `move ${k + 1}`).toEqual(state);
+        const d = decide(ais[i], o);
+        expect(d.value, `move ${k + 1}`).toBeCloseTo(value, 3);
+        if (d.kind === "tetris") m.applyTMove(i, tmoveFromList(move), TSCALE.find(g.level)!.delay);
+        else m.applyMove(i, MOVE_X[move], MOVE_ROT[move]);
+      });
+      expect([m.advance(), m.winner]).toEqual([null, g.winner]);
     });
   }
 });
