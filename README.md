@@ -45,8 +45,8 @@ npm test                                                                        
 `tests/parity.test.ts` lets both games' AIs decide on stored positions with the same random numbers as the desktop's and
 compares moves, values, plans and reasons, and replays whole games in this engine; what it names has to be ported by hand.
 
-Checked on 2026-12-26 against desktop commit `372dee3`: 5,478 decisions at every level and style of both games (20 differ,
-each an exact tie), and 12 whole games with 1,442 moves, identical to the end. Against the AIs this version had before
+Checked on 2026-12-26 against desktop commit `372dee3`: 7,173 decisions of 34 levels and styles and 11 personalities (25
+differ, each an exact tie), and 12 whole games with 1,442 moves, identical to the end. Against the AIs this version had before
 (1 December), full thinking, each pair of games on the same pieces with the sides swapped:
 
 | New against old | Hard | Strong | Maximum |
@@ -57,9 +57,14 @@ each an exact tie), and 12 whole games with 1,442 moves, identical to the end. A
 | New Tetris against old Puyo | 81% (106) | 92% (62) | |
 
 Thinking time per move in Edge on a Ryzen 9700X: Hard 5 ms (Puyo) and 9 ms (Tetris), Strong 62 and 61 ms, Maximum 186 and
-219 ms. The desktop app uses several threads, a worker has one. A Tetris AI therefore plays the best placement it has found
-once its reaction time is over (`AIController` in `src/ai/controller.ts`): letting Maximum finish its search first lost
-19-7, and 69-1 on a machine three times slower.
+219 ms. The desktop app uses several threads, a worker has one, and most computers are slower than this one. An AI in a
+live game therefore does not wait for the end of its search (`AIController` in `src/ai/controller.ts`):
+
+- A Tetris AI plays the best placement it has found once its reaction time is over. Letting Maximum finish first lost 19-7,
+  and 69-1 on a machine three times slower.
+- A Puyo AI plays the best move it has found after 100 ms. On this machine that costs nothing measurable; on one three times
+  slower, a limit of 150 ms won 146-26 against the whole search, and limits from 40 to 150 ms were about equal. In untimed
+  mode it finishes its search.
 
 ## Mobile sim (`sim.html`)
 

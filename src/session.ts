@@ -173,7 +173,7 @@ export class GameSession {
         const agent = new AgentProxy(resolveSpec(specs[i], this.kinds[i]), randomSeed(), opener);
         this.specs.push(specs[i]);
         const interval = this.kinds[i] === "tetris" ? ttiming.ai_input_interval : timing.ai_input_interval;
-        this.ctrl.push(new AIController(agent, i, interval, null, this.kinds[i]));
+        this.ctrl.push(new AIController(agent, i, interval, this.kinds[i], this.untimed));
         this.names.push(agent.name);
       }
     }

@@ -16,6 +16,11 @@ import { randomSeed } from "../util/rng";
 /** The desktop app searches on several threads, the web version on one: allow it a bit more time. */
 export const WEB_THINK_SCALE = 1.5;
 
+/** So long a Puyo AI thinks in a live game, at most (its pair falls slowly meanwhile). Any limit from 50 ms to the whole
+ * search plays equally well on a fast PC, but where the search takes three times as long, Maximum with a limit of 150 ms beat
+ * its whole search 146-26, and limits from 40 to 150 ms were about equal. */
+const THINK_FRAMES = 6;
+
 let jobSeq = 0;
 
 export class ThinkJob {
@@ -261,8 +266,9 @@ export class AIController {
   job: ThinkJob | null = null;
   decision: AnyDecision | null = null;
   newDecision = false;
-  constructor(public agent: AgentProxy, public idx: number, interval = 3, public thinkMs: number | null = null,
-    public kind: Game = "puyo") {
+  private since = 0; // frame of the current piece's first update
+  /** patient: a Puyo AI finishes its search, however long it takes (nobody is waiting: untimed mode). */
+  constructor(public agent: AgentProxy, public idx: number, interval = 3, public kind: Game = "puyo", public patient = false) {
     this.steer = kind === "tetris" ? new TSteer(interval) : new Steer(interval);
   }
 
@@ -295,8 +301,8 @@ export class AIController {
     if (p.turn_id !== this.turn) {
       this.turn = p.turn_id;
       this.job?.cancel();
-      const budget = this.thinkMs !== null ? this.thinkMs : this.agent.think_ms || 150;
-      this.job = this.agent.think(m.observe(this.idx), budget);
+      this.job = this.agent.think(m.observe(this.idx), this.agent.think_ms);
+      this.since = m.frame;
       this.steer.clear();
       this.decision = null;
     }
@@ -308,10 +314,11 @@ export class AIController {
       if (m.frame - p.spawn_frame < wait) return;
     }
     if (this.steer.target === null) {
-      // A Tetris AI plays the best placement it has found when its reaction time is over: thinking on would cost it more
-      // than it gains (Maximum lost 19-7 that way, and 69-1 on a machine three times slower)
+      // An AI that is still thinking plays the best move it has found: a Tetris AI now that its reaction time is over, a
+      // Puyo AI after THINK_FRAMES
       const job = this.job;
-      if (!job?.decision || !(job.done || this.kind === "tetris")) return;
+      const late = this.kind === "tetris" || (!this.patient && m.frame - this.since >= THINK_FRAMES);
+      if (!job?.decision || !(job.done || late)) return;
       job.cancel();
       const d = job.decision;
       this.decision = d;
