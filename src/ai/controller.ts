@@ -267,7 +267,7 @@ export class AIController {
   decision: AnyDecision | null = null;
   newDecision = false;
   private since = 0; // frame of the current piece's first update
-  /** patient: a Puyo AI finishes its search, however long it takes (nobody is waiting: untimed mode). */
+  /** patient: the AI finishes its search before it plays (nobody is waiting: untimed mode). */
   constructor(public agent: AgentProxy, public idx: number, interval = 3, public kind: Game = "puyo", public patient = false) {
     this.steer = kind === "tetris" ? new TSteer(interval) : new Steer(interval);
   }
@@ -317,7 +317,7 @@ export class AIController {
       // An AI that is still thinking plays the best move it has found: a Tetris AI now that its reaction time is over, a
       // Puyo AI after THINK_FRAMES
       const job = this.job;
-      const late = this.kind === "tetris" || (!this.patient && m.frame - this.since >= THINK_FRAMES);
+      const late = !this.patient && (this.kind === "tetris" || m.frame - this.since >= THINK_FRAMES);
       if (!job?.decision || !(job.done || late)) return;
       job.cancel();
       const d = job.decision;

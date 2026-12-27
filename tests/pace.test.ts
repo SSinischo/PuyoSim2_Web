@@ -36,6 +36,10 @@ describe("an AI that has not finished thinking", () => {
     expect([quick.placed, slow.placed]).toEqual([1, 1]);
   });
 
+  it("Tetris in untimed mode: finishes its search first", () => {
+    expect(firstPiece("tetris", 3, true)).toEqual({ decided: -1, placed: 0 });
+  });
+
   it("Puyo: plays the best move so far after 6 frames", () => {
     expect(firstPiece("puyo", 3)).toEqual({ decided: 6, placed: 1 });
     expect(firstPiece("puyo", 20)).toEqual({ decided: 21, placed: 1 }); // (its first answer, seen a frame later)

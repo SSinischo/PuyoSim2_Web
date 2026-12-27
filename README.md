@@ -63,8 +63,9 @@ live game therefore does not wait for the end of its search (`AIController` in `
 - A Tetris AI plays the best placement it has found once its reaction time is over. Letting Maximum finish first lost 19-7,
   and 69-1 on a machine three times slower.
 - A Puyo AI plays the best move it has found after 100 ms. On this machine that costs nothing measurable; on one three times
-  slower, a limit of 150 ms won 146-26 against the whole search, and limits from 40 to 150 ms were about equal. In untimed
-  mode it finishes its search.
+  slower, a limit of 150 ms won 146-26 against the whole search, and limits from 40 to 150 ms were about equal.
+
+In untimed mode both finish their search.
 
 ## Mobile sim (`sim.html`)
 
