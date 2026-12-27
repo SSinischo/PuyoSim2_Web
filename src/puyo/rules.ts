@@ -233,7 +233,10 @@ export function moveFrames(t: Timing): number {
   return 2 + 2 * t.ai_input_interval + 6 * t.soft_drop_interval + t.bounce + t.next_delay;
 }
 
-/** Balanced, seedable pair sequence shared by both players: [length][2], values 1..colors. */
+/** Seedable pair sequence shared by both players: [length][2], values 1..colors. Every colour comes equally
+ *  often, and with more than three colours the first `first3` pairs use only three of them. As in the games
+ *  since Puyo Puyo!! 20th Anniversary, those pairs are copied from a 3-colour pool of their own and overwrite
+ *  what was there: the pairs after them are not affected. */
 export function makeSequence(seed: number, colors: number, length = 128, first3 = 2): Int8Array {
   const rng = new Rng(seed);
   const n = length * 2;
@@ -242,17 +245,11 @@ export function makeSequence(seed: number, colors: number, length = 128, first3 
   rng.shuffle(pool);
   const k = Math.min(n, first3 * 2);
   if (colors > 3 && k > 0) {
-    const allowed = new Set(rng.permutation(colors).slice(0, 3).map((v) => v + 1));
-    let j = k;
-    for (let i = 0; i < k; i++) {
-      if (!allowed.has(pool[i])) {
-        while (!allowed.has(pool[j])) j++;
-        const t = pool[i];
-        pool[i] = pool[j];
-        pool[j] = t;
-        j++;
-      }
-    }
+    const three = rng.permutation(colors).slice(0, 3).map((v) => v + 1);
+    const opening = new Int8Array(n);
+    for (let i = 0; i < n; i++) opening[i] = three[i % 3];
+    rng.shuffle(opening);
+    pool.set(opening.subarray(0, k));
   }
   return pool; // pair p = (pool[2p], pool[2p+1])
 }
