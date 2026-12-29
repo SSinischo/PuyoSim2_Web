@@ -1,8 +1,32 @@
 /** Rules that decide how much garbage falls and when. */
 import { describe, it, expect } from "vitest";
 import { Match, Player } from "../src/puyo/engine";
-import { FPS, defaultRules, targetAt } from "../src/puyo/rules";
+import { FPS, defaultRules, makeSequence, targetAt } from "../src/puyo/rules";
 import { TetrisPlayer } from "../src/tetris/engine";
+
+describe("the pair sequence", () => {
+  it("opens with three colours, and the pairs after the opening are not skewed by it", () => {
+    // the colour left out of the opening used to be moved into the third pair (77% of its first puyo)
+    let n = 0;
+    const leftOut = [0, 0, 0, 0]; // how often puyos 5 to 8 (pairs 3 and 4) have that colour
+    for (let seed = 0; seed < 4000; seed++) {
+      const s = makeSequence(seed, 4);
+      const seen = new Set(s.subarray(0, 4));
+      expect(seen.size).toBeLessThanOrEqual(3);
+      if (seen.size === 3) {
+        n++;
+        for (let k = 0; k < 4; k++) if (!seen.has(s[4 + k])) leftOut[k]++;
+      }
+      if (seed < 50) for (const c of [1, 2, 3, 4]) expect(Math.abs(s.filter((v) => v === c).length - 64)).toBeLessThanOrEqual(4);
+    }
+    for (const c of leftOut) expect(Math.abs(c / n - 0.25)).toBeLessThan(0.04);
+  });
+
+  it("leaves the opening alone when it is not limited", () => {
+    const four = Array.from({ length: 200 }, (_, seed) => new Set(makeSequence(seed, 4, 128, 0).subarray(0, 4)).size);
+    expect(Math.max(...four)).toBe(4);
+  });
+});
 
 describe("garbage rules", () => {
   it("margin time: the points per garbage shrink every 16 seconds as in Tsu", () => {

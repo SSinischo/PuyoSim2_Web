@@ -233,10 +233,10 @@ export function moveFrames(t: Timing): number {
   return 2 + 2 * t.ai_input_interval + 6 * t.soft_drop_interval + t.bounce + t.next_delay;
 }
 
-/** Seedable pair sequence shared by both players: [length][2], values 1..colors. Every colour comes equally
- *  often, and with more than three colours the first `first3` pairs use only three of them. As in the games
- *  since Puyo Puyo!! 20th Anniversary, those pairs are copied from a 3-colour pool of their own and overwrite
- *  what was there: the pairs after them are not affected. */
+/** Seedable pair sequence shared by both players: [length][2], values 1..colors. Every colour comes about
+ *  equally often (the opening moves the balance by a few puyos), and with more than three colours the first
+ *  `first3` pairs use only three of them. As in the games since Puyo Puyo!! 20th Anniversary, those pairs are
+ *  copied from a 3-colour pool of their own and overwrite what was there: the pairs after them are not affected. */
 export function makeSequence(seed: number, colors: number, length = 128, first3 = 2): Int8Array {
   const rng = new Rng(seed);
   const n = length * 2;

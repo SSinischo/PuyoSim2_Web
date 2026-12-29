@@ -46,8 +46,11 @@ npm test                                                                        
 compares moves, values, plans and reasons, and replays whole games in this engine; what it names has to be ported by hand.
 
 Checked on 2026-12-26 against desktop commit `372dee3`: 7,173 decisions of 34 levels and styles and 11 personalities (25
-differ, each an exact tie), and 12 whole games with 1,442 moves, identical to the end. Against the AIs this version had before
-(1 December), full thinking, each pair of games on the same pieces with the sides swapped:
+differ, each an exact tie), and 12 whole games with 1,442 moves, identical to the end. The new dealing of the opening pairs
+(desktop commit `571ae18`) is in both; the stored decisions were exported again after it.
+
+Against the AIs this version had before (1 December), full thinking, each pair of games on the same pieces with the sides
+swapped:
 
 | New against old | Hard | Strong | Maximum |
 |---|---|---|---|
