@@ -4,7 +4,7 @@
 import * as tc from "../tetris/core";
 import { TetrisPlayer } from "../tetris/engine";
 import { PH_FALL, PH_CLEAR } from "../puyo/phases";
-import { W, H, VIS, PIECE_NAMES, cdx, cdy } from "../tetris/rules";
+import { W, H, VIS, cdx, cdy } from "../tetris/rules";
 import {
   TFieldPainter, piecePreview, drawTetrisPopup, drawTetrisNext, drawTetrisHold, SCALE, HOLD_LEFT, NEXT_RIGHT,
 } from "../ui/tboard";
@@ -75,7 +75,7 @@ export function drawTetrisField(p: Ctx, g: TBoardGeo, pl: TetrisPlayer, frame: n
   if (o.openerTargets && o.openerTargets.length) {
     for (const [pt, cells] of o.openerTargets) {
       for (const [cx, cy] of cells) {
-        fp.outline(cx, cy, pt + 1, 0.55, false, PIECE_NAMES[pt], Math.max(1.1, g.b * 0.06));
+        fp.outline(cx, cy, pt + 1, 0.55, false, null, Math.max(1.1, g.b * 0.06));
       }
     }
   }
