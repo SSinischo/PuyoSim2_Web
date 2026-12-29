@@ -147,6 +147,7 @@ export interface Timing {
   drop_per_row: number;
   garbage_fall: number;
   ai_input_interval: number;
+  instant: boolean; // no animations: set by withoutAnimations(), never saved
   model: string;
 }
 
@@ -168,8 +169,15 @@ export function defaultTiming(): Timing {
     drop_per_row: 2,
     garbage_fall: 24,
     ai_input_interval: 3,
+    instant: false,
     model: TIMING_MODEL,
   };
+}
+
+/** The same controls and fall speed, but nothing after a pair locks takes any time: splits, pops, falls, garbage and the
+ * next pair all happen in the frame of the lock (Match.tick). */
+export function withoutAnimations(t: Timing): Timing {
+  return { ...t, instant: true, bounce: 0, pop: 0, land_wait: 0, next_delay: 0 };
 }
 
 export function timingFrom(d: any): Timing {
@@ -187,13 +195,14 @@ export function timingFrom(d: any): Timing {
 const round = (v: number) => Math.round(v); // Python round() on .5 is banker's; frames are whole here
 
 export function splitFallFrames(t: Timing, splitRows: number): number {
-  if (splitRows <= 0) return 0;
+  if (splitRows <= 0 || t.instant) return 0;
   const frames = !t.use_tables ? t.settle_base + t.drop_per_row * splitRows : SPLIT_DELAY + freeFallFrames(splitRows);
   return t.split_speed > 0 ? Math.max(1, round(frames / t.split_speed)) : frames;
 }
 
 /** After a pair locks: one puyo may drop splitRows on its own, then the bounce. */
 export function settleFrames(t: Timing, splitRows: number): number {
+  if (t.instant) return 0;
   let frames: number;
   if (!t.use_tables) frames = t.settle_base + t.drop_per_row * splitRows;
   else {
@@ -205,6 +214,7 @@ export function settleFrames(t: Timing, splitRows: number): number {
 }
 
 export function dropFallFrames(t: Timing, rows: number): number {
+  if (t.instant) return 0;
   if (!t.use_tables) return t.drop_base + t.drop_per_row * rows;
   if (t.chain_fall > 0) return t.chain_fall * Math.max(0, Math.trunc(rows));
   return freeFallFrames(rows);
@@ -216,6 +226,7 @@ export function dropFrames(t: Timing, rows: number): number {
 }
 
 export function garbageFrames(t: Timing, falls: [number, number][]): number {
+  if (t.instant) return 0;
   if (!t.use_tables) return t.garbage_fall;
   let frames = 0;
   for (const [c, n] of falls) frames = Math.max(frames, garbageFallFrames(c, n));
@@ -223,9 +234,10 @@ export function garbageFrames(t: Timing, falls: [number, number][]): number {
   return frames;
 }
 
-/** Rough length of one chain link: the pop, a typical fall and the pause after it. */
+/** Rough length of one chain link: the pop, a typical fall and the pause after it (at least 1: the AIs read 0 as "not
+ * known"). */
 export function linkFrames(t: Timing, rows = 2): number {
-  return t.pop + dropFrames(t, rows);
+  return Math.max(1, t.pop + dropFrames(t, rows));
 }
 
 /** Rough length of one placement for a quick player. */

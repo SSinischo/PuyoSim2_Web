@@ -70,6 +70,13 @@ live game therefore does not wait for the end of its search (`AIController` in `
 
 In untimed mode both finish their search.
 
+## No animations
+
+Off by default. When on, pops, line clears, falls, attacks and the next piece all resolve in the frame a piece locks, in
+battles, solo games and both labs. Fall speed, lock delay and key repeat stay as they are, and the AIs are not adjusted.
+The switch is in Settings > General on the VS page and in the menu of each lab; it is one setting for all three pages
+(`src/util/animations.ts`), and lab challenges played with it keep their own high scores.
+
 ## Mobile sim (`sim.html`)
 
 A single-player page for phones (laid out for an iPhone 15 Pro Max, works in any orientation and on desktop), opened
@@ -92,7 +99,7 @@ main page is replaced by the same note.
   garbage so far), garbage generated with icons, leftover points, offset of incoming garbage and all clears. In Edit
   mode it predicts the board's chain as you paint.
 - **Menu:** new game / restart sequence / fixed seed, colours, next pairs shown, opening 3-colour pairs, target points,
-  Tsu or Fever garbage, chain animation speed (½× to instant), fall speed, auto-repeat, display toggles, queued
+  Tsu or Fever garbage, no animations, chain animation speed (½× to instant), fall speed, auto-repeat, display toggles, queued
   incoming garbage for offset practice, saved positions and shareable position links (`#b=<board>&q=<pairs>`).
 - **Layout:** Menu > Customize layout. Drag panels (board, queue, info, move pad, rotate, bot move, edit colours,
   edit actions, toolbar) to move them, drag the corner to resize, hide or fade them. Portrait and landscape keep separate layouts.

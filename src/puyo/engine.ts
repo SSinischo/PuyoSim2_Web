@@ -657,6 +657,9 @@ export class Match {
         if (p.kind === "tetris") p.buffer_inputs();
         if (this.frame >= p.phase_end) p.advance();
       }
+      // no animations: the whole chain or clear, the garbage and the next piece, all in this frame
+      if ((p.kind === "tetris" ? this.ttiming : this.timing).instant)
+        while (p.alive && (p.phase as number) !== PH_FALL && this.frame >= p.phase_end) p.advance();
     }
     this.checkOver();
   }

@@ -446,6 +446,7 @@ export class PlayPage {
     const frames = Math.floor(this.acc);
     this.acc -= frames;
     if (frames) this.session.update(Math.min(frames, 600));
+    if (!this.session.paused || this.session.stepping) this.session.advanceFx((dt * 60) / 1000 * Number(this.settings.d.speed));
     this.paint();
     if (++this.uiTick % 6 === 0) this.refreshSide();
   };

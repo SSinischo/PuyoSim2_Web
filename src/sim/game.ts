@@ -497,6 +497,7 @@ export class SimGame {
       const scope = puyoModifierScope(c, {
         cols: this.cols, rows: this.vis, colors: this.s.colors, first3: this.s.first3,
         target_points: this.s.target_points, fever: this.s.fever, fall_interval: this.s.fall_interval,
+        no_animations: this.s.no_animations,
       });
       const summaryParts = [
         `${p.moves} pairs`,
@@ -547,10 +548,11 @@ export class SimGame {
     const tick = edit ? () => this.tickEdit() : () => this.tickMain();
     const pl = () => m.players[0] as AnyPuyoPlayer;
     if (pl().phase === PH_FALL) {
-      tick();
-      return;
+      const going = tick();
+      if (!this.s.no_animations || !going) return;
+      if (pl().phase === PH_FALL) return;
     }
-    const sp = this.isChallenge ? 1 : this.s.chain_speed;
+    const sp = this.s.no_animations ? 0 : this.isChallenge ? 1 : this.s.chain_speed;
     if (sp <= 0) {
       let chained = false;
       for (let i = 0; i < INSTANT_CAP; i++) {
@@ -590,7 +592,8 @@ export class SimGame {
     if (m.over || this.halted) return false;
     if (p.phase === PH_FALL) this.turnStart = { leftover: p.leftover, ac: p.all_clear, pending: p.pending };
     if (this.shouldHalt(m, p, this.s.step_chains)) return false;
-    this.input.apply(p.inp);
+    // (without animations the phases between two pairs run within one frame: held keys must not count them as time)
+    if (p.phase === PH_FALL || !this.s.no_animations) this.input.apply(p.inp);
     const live = this.s.mode === "live" || this.isChallenge;
     if (!live && p.phase === PH_FALL && p.piece) {
       if (p.inp.hard || p.inp.down) {

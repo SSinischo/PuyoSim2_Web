@@ -7,6 +7,7 @@ import { W, H, VIS, GARBAGE_COLOR, TS_NONE, TS_MINI, TS_FULL, cdx, cdy } from ".
 import type { TMove } from "../types";
 import { theme, TETRO, rgba, lighter, darker, font, roundRect, ellipse, radial, linear, textIn, styledText, Rect } from "./draw";
 import { drawResult } from "./board";
+import { popupFrame } from "../util/animations";
 
 export const SCALE = 12.0 / 20.0;
 const HIDDEN_SHOWN = 1.5;
@@ -327,7 +328,7 @@ export function drawTetrisPlayer(p: Ctx, x0: number, top: number, cell: number, 
     if (ly < pc.y) for (const [cx, cy] of tc.pieceCells(pc.type, pc.rot, pc.x, ly)) fp.outline(cx, cy, pc.type + 1, 0.55, false, null, Math.max(1, block * 0.06));
     for (const [cx, cy] of pc.cells()) fp.block(cx, cy, pc.type + 1);
   }
-  if (o.popup) drawTetrisPopup(p, fp, cell, o.popup, frame);
+  if (o.popup) drawTetrisPopup(p, fp, cell, o.popup, popupFrame(o.popup, frame, pl.m.ttiming.instant));
   if (o.result) drawResult(p, fp.rect(), cell, o.result);
   return fp;
 }

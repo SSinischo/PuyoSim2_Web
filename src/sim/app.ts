@@ -617,7 +617,7 @@ export class SimApp {
       } else if (edit && g.em && g.ep) {
         const ep = g.ep;
         drawField(ctx, this.geo, ep, g.em.frame, {
-          ghost: false, popGlow: false, preview: g.halted ? firstPopsDims(ep.board, g.cols, g.vis) : null, glowFrame: this.clock, popup: g.editPopup,
+          ghost: false, popGlow: false, preview: g.halted ? firstPopsDims(ep.board, g.cols, g.vis) : null, glowFrame: this.clock, popup: g.editPopup, still: s.no_animations,
         });
       } else {
         const p = g.p;
@@ -634,7 +634,7 @@ export class SimApp {
             : ["GAME OVER", theme.BAD]
           : null;
         drawField(ctx, this.geo, p, g.m.frame, {
-          ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPopsDims(p.board, g.cols, g.vis) : null, glowFrame: this.clock,
+          ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPopsDims(p.board, g.cols, g.vis) : null, glowFrame: this.clock, still: s.no_animations,
           popup: g.popup, result: res, pending: true, plan, countdown: g.countdown.text(),
         });
       }
@@ -654,6 +654,7 @@ export class SimApp {
     const scope = puyoModifierScope(c, {
       cols: this.g.cols, rows: this.g.vis, colors: this.s.colors, first3: this.s.first3,
       target_points: this.s.target_points, fever: this.s.fever, fall_interval: this.s.fall_interval,
+      no_animations: this.s.no_animations,
     });
     const p = this.g.p;
     let value = p.score;
@@ -709,6 +710,7 @@ export class SimApp {
     const scope = puyoModifierScope(c, {
       cols: g.cols, rows: g.vis, colors: this.s.colors, first3: this.s.first3,
       target_points: this.s.target_points, fever: this.s.fever, fall_interval: this.s.fall_interval,
+      no_animations: this.s.no_animations,
     });
     const best = getBestEntry(scope.key);
     const isCountdown = !!meta.timed || (c.id === "chain_ladder" && c.ladder_style === "timed");

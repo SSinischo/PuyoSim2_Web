@@ -8,7 +8,7 @@ import * as tc from "../tetris/core";
 import { TetrisPlayer } from "../tetris/engine";
 import {
   W, H, VIS, N_PIECES, PIECE_NAMES, GARBAGE_COLOR, TS_NONE, TS_MINI, TS_FULL,
-  defaultTetrisRules, defaultTetrisTiming, makePieces, TetrisRules, TetrisTiming, gaugeNuisance, cdx, cdy,
+  defaultTetrisRules, defaultTetrisTiming, withoutTetrisAnimations, makePieces, TetrisRules, TetrisTiming, gaugeNuisance, cdx, cdy,
 } from "../tetris/rules";
 import * as openbook from "../tetris/openbook";
 import { deepClone } from "../util/clone";
@@ -283,7 +283,7 @@ export class TLabGame {
   }
 
   ttiming(): TetrisTiming {
-    return {
+    const t = {
       ...defaultTetrisTiming(),
       gravity: this.s.challenge.id === "marathon_ascent" ? marathonGravity(this.ch.level || 1) : this.s.gravity,
       soft_drop: this.s.soft_drop,
@@ -292,6 +292,7 @@ export class TLabGame {
       das: this.s.das,
       arr: this.s.arr,
     };
+    return this.s.no_animations ? withoutTetrisAnimations(t) : t;
   }
 
   syncRules() {
@@ -578,6 +579,7 @@ export class TLabGame {
       const scope = tetrisModifierScope(c, {
         randomizer: this.s.randomizer, hold: this.s.hold, next_count: this.s.next_count,
         gravity: this.s.gravity, tspin_minis: this.s.tspin_minis, b2b_bonus: this.s.b2b_bonus, combo_table: this.s.combo_table,
+        no_animations: this.s.no_animations,
       });
       const pps = ch.elapsedMs > 500 ? (p.moves / (ch.elapsedMs / 1000)).toFixed(2) : "0.00";
       const summary = `${p.lines}L · ${p.moves} pcs · ${pps} PPS`;
@@ -627,9 +629,9 @@ export class TLabGame {
     if (m.over) return;
     if (p.phase === PH_FALL) {
       this.tickMain();
-      return;
+      if (!this.s.no_animations) return;
     }
-    const sp = this.isChallenge ? 1 : this.s.clear_speed;
+    const sp = this.s.no_animations ? 0 : this.isChallenge ? 1 : this.s.clear_speed;
     if (sp <= 0) {
       for (let i = 0; i < INSTANT_CAP && !m.over && p.phase !== PH_FALL; i++) this.tickMain();
       return;
@@ -647,7 +649,7 @@ export class TLabGame {
   private tickMain(): boolean {
     const m = this.m, p = this.p;
     if (m.over) return false;
-    this.input.apply(p.inp);
+    if (p.phase === PH_FALL || !this.s.no_animations) this.input.apply(p.inp); // (held keys count frames)
     const live = this.s.mode === "live" || this.isChallenge;
     if (!live && p.phase === PH_FALL && p.piece) {
       // Paused or Opener mode: piece waits without gravity/lock-delay until hard-dropped

@@ -1,7 +1,8 @@
 /** User settings, persisted in the browser (port of chainbot/settings.py). Keys use KeyboardEvent.key names. */
-import { Rules, Timing, defaultRules, defaultTiming, rulesFrom, timingFrom } from "./puyo/rules";
-import { TetrisRules, TetrisTiming, defaultTetrisRules, defaultTetrisTiming, tetrisRulesFrom, tetrisTimingFrom } from "./tetris/rules";
+import { Rules, Timing, defaultRules, defaultTiming, rulesFrom, timingFrom, withoutAnimations } from "./puyo/rules";
+import { TetrisRules, TetrisTiming, defaultTetrisRules, defaultTetrisTiming, tetrisRulesFrom, tetrisTimingFrom, withoutTetrisAnimations } from "./tetris/rules";
 import { storage } from "./util/storage";
+import { loadNoAnimations } from "./util/animations";
 import { crc32 } from "./util/rng";
 import type { Game } from "./types";
 
@@ -202,6 +203,12 @@ export class Settings {
   }
   ttiming(): TetrisTiming {
     return tetrisTimingFrom(this.d.ttiming);
+  }
+  /** The timing a game is played with: the saved one, without its animations if those are off. timing() and ttiming()
+   * are what the user set and what is saved. */
+  gameTiming(): [Timing, TetrisTiming] {
+    const t = this.timing(), tt = this.ttiming();
+    return loadNoAnimations() ? [withoutAnimations(t), withoutTetrisAnimations(tt)] : [t, tt];
   }
   game(seat: number): Game {
     const g = (this.d as any)[`p${seat}_game`];

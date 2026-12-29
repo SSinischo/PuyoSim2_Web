@@ -2,6 +2,7 @@
  * bot options, garbage practice, saved and shared positions, layout editor and help. */
 import type { SimApp } from "./app";
 import { storage } from "../util/storage";
+import { saveNoAnimations } from "../util/animations";
 import { isMobile, isTablet, switchToPcView } from "../util/device";
 import { DESKTOP_FEATURES } from "./notice";
 import { encodePosition, decodePosition, Position } from "./chain";
@@ -174,6 +175,7 @@ export function openMenu(app: SimApp, onClose: () => void) {
       const scope = puyoModifierScope(c, {
         cols: s.cols, rows: s.rows, colors: s.colors, first3: s.first3,
         target_points: s.target_points, fever: s.fever, fall_interval: s.fall_interval,
+        no_animations: s.no_animations,
       });
       buildHighScoresSection(hsSec, "puyo", c.id, scope.key, scope.label);
     } else {
@@ -357,6 +359,13 @@ export function openMenu(app: SimApp, onClose: () => void) {
 
   // ---------------------------------------------------------------- speed
   const speed = section("Speed");
+  row(speed, "No animations", toggle(() => s.no_animations, (v) => {
+    s.no_animations = v;
+    saveNoAnimations(v);
+    // a running challenge starts again: its record counts for the pace it was played at
+    app.settingsChanged(g.ch.active && !g.ch.finished ? "new" : "rules");
+    refreshHighScores();
+  }), "Pops, falls and the next pair take no time, in challenges too (with their own high scores)");
   row(speed, "Chain animation", choices([[0.5, "½×"], [1, "1×"], [2, "2×"], [4, "4×"], [0, "Instant"]], () => s.chain_speed, (v) => {
     s.chain_speed = v;
     app.settingsChanged("display");

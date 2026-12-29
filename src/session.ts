@@ -14,6 +14,7 @@ import { Inputs } from "./puyo/phases";
 import { W, H, MOVE_X, MOVE_ROT } from "./puyo/rules";
 import type { AnyDecision, Game, PuyoObs, TObs, TMove } from "./types";
 import { randomSeed } from "./util/rng";
+import { STILL_POPUP } from "./util/animations";
 import { COUNTDOWN_FRAMES, GO_FRAMES, countdownStep } from "./util/countdown";
 
 export type LogEntry = [number, number, number, string]; // frame, player (-1 = game), level, text
@@ -126,6 +127,8 @@ export class GameSession {
   analysis: (AnyDecision | null)[];
   trigger: (Trigger | null)[];
   popups: any[];
+  noAnimations: boolean;
+  private fxNow = 0; // display clock in frames; it also runs while an untimed game waits
   finished = false;
   result = "";
   replayKey: string | null = null;
@@ -145,8 +148,8 @@ export class GameSession {
     this.kinds = [...kinds];
     const n = specs.length;
     this.mode = n === 2 ? "versus" : "solo";
-    const timing = s.timing();
-    const ttiming = s.ttiming();
+    const [timing, ttiming] = s.gameTiming();
+    this.noAnimations = timing.instant;
     this.match = new Match({ rules: s.rules(), timing, seed: seed === undefined ? s.seed() : seed, record_locks: true,
       kinds: this.kinds, trules: s.trules(), ttiming });
     this.human = specs.includes(HUMAN) ? specs.indexOf(HUMAN) : null;
@@ -410,6 +413,12 @@ export class GameSession {
     return true;
   }
 
+  /** Without animations a popup is taken away after a moment, whatever the game's clock does. */
+  advanceFx(frames: number) {
+    this.fxNow += frames;
+    if (this.noAnimations) this.popups = this.popups.map((pop) => (pop && this.fxNow - pop.shown < STILL_POPUP ? pop : null));
+  }
+
   // ------------------------------------------------------------------ bookkeeping
   logLine(player: number, level: number, text: string) {
     this.log.push([this.match.frame, player, level, text]);
@@ -473,7 +482,8 @@ export class GameSession {
       } else if (kind === "chain") {
         const [n] = data as [number, number];
         const pl = m.players[idx] as Player;
-        const [col, row, color] = puyoPopOrigin(pl.board, pl.mark);
+        // (without animations the chain is over by now: there is no popping group left to show it at)
+        const [col, row, color] = this.noAnimations ? [null, null, null] : puyoPopOrigin(pl.board, pl.mark);
         this.popups[idx] = { text: n > 1 ? `${n}-chain!` : "1-chain", frame, chain: n, col, row, color };
         if (this.untimed && idx === this.human && typeof this.untimedPopMoves === "number") this.untimedAiBudget += this.untimedPopMoves;
       } else if (kind === "chain_end") {
@@ -493,6 +503,7 @@ export class GameSession {
         this.finish();
       }
     }
+    for (const pop of this.popups) if (pop) pop.shown ??= this.fxNow;
     if (humanSpawn && !m.over) {
       this.undoStack.push([deepClone(m), this.untimedAiBudget]);
       if (this.undoStack.length > 60) this.undoStack.shift();

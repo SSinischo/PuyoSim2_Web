@@ -2,6 +2,7 @@
 import { Settings, defaults } from "../settings";
 import { defaultRules, defaultTiming } from "../puyo/rules";
 import { defaultTetrisRules, defaultTetrisTiming } from "../tetris/rules";
+import { loadNoAnimations, saveNoAnimations } from "../util/animations";
 import { h, modal, select, setValue, optionValue, section } from "./dom";
 
 type Field = [string, string, string, string, any, number, number, string, string];
@@ -160,6 +161,14 @@ export function showSettings(settings: Settings, onApply: () => void) {
   fm.append(rel);
   general.append(gm);
 
+  const ga = section("Animations");
+  const fa = h("div", { class: "form" });
+  ga.append(fa);
+  const [ael, aw] = checkInput("No animations", loadNoAnimations(),
+    "Chains pop, lines clear, garbage lands and the next piece appears at once, here and in the labs.\nPieces still fall at the speed set for them. The AIs are not adjusted for the faster pace, and the labs keep separate high scores for it." + RESTART);
+  fa.append(ael);
+  general.append(ga);
+
   const pages = [["Puyo", puyo], ["Tetris", tetris], ["General", general]] as [string, HTMLElement][];
   const tabs = h("div", { class: "subtabs" });
   const holder = h("div");
@@ -179,7 +188,7 @@ export function showSettings(settings: Settings, onApply: () => void) {
     seed.value = "";
     w.fall.set(T.fall_interval); w.lock.set(T.lock_delay); w.ai_int.set(T.ai_input_interval);
     w.das.set(D.das_delay); w.arr.set(D.das_repeat);
-    hw.set(D.hint_seconds); rw.set(true);
+    hw.set(D.hint_seconds); rw.set(true); aw.set(false);
     const TR = defaultTetrisRules(), TT = defaultTetrisTiming();
     for (const [src, key] of TETRIS_FIELDS) tw.get(`${src}:${key}`)!.set(tget(src === "r" ? TR : TT, key));
     return false;
@@ -198,6 +207,7 @@ export function showSettings(settings: Settings, onApply: () => void) {
     s.d.das_repeat = w.arr.get();
     s.d.hint_seconds = hw.get();
     s.d.save_replays = rw.get();
+    saveNoAnimations(aw.get());
     const ntr = s.trules(), ntt = s.ttiming();
     for (const [src, key] of TETRIS_FIELDS) tset(src === "r" ? ntr : ntt, key, tw.get(`${src}:${key}`)!.get());
     s.d.trules = ntr;

@@ -179,6 +179,7 @@ export interface TetrisTiming {
   /** Frames an attack on a Puyo player is on its way before it can fall (PPT2 replay: it reaches the tray 20 frames at
    * 30 fps after the send, and a pair placed meanwhile drops none of it). */
   attack_travel: number;
+  instant: boolean; // no animations: set by withoutTetrisAnimations(), never saved
   model: string;
 }
 
@@ -196,8 +197,15 @@ export function defaultTetrisTiming(): TetrisTiming {
     ai_input_interval: 2,
     ai_delay: 0,
     attack_travel: 40,
+    instant: false,
     model: TETRIS_TIMING_MODEL,
   };
+}
+
+/** The same controls and fall speed, but lines clear, garbage rises and the next piece appears in the frame a piece locks
+ * (Match.tick), and attacks on a Puyo player arrive at once. */
+export function withoutTetrisAnimations(t: TetrisTiming): TetrisTiming {
+  return { ...t, instant: true, are: 0, clear_delay: t.clear_delay.map(() => 0), pc_delay: 0, attack_travel: 0 };
 }
 
 export function tetrisTimingFrom(d: any): TetrisTiming {

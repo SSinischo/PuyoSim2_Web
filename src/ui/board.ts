@@ -3,6 +3,7 @@ import * as core from "../puyo/core";
 import { Player, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, DX } from "../puyo/engine";
 import { W, H, VIS, MOVE_X, MOVE_ROT, SPAWN_X, SPLIT_DELAY, garbageFallCells, freeFallCells, Board } from "../puyo/rules";
 import type { Trigger } from "../ai/trigger";
+import { popupFrame } from "../util/animations";
 import {
   theme, BLOB, rgba, lighter, darker, mix, font, roundRect, ellipse, radial, linear, textIn, styledText, Rect, RGB,
 } from "./draw";
@@ -567,6 +568,8 @@ export function popPreview(board: Board, pc: { x: number; rot: number; ca: numbe
   return mark;
 }
 
+/** Without animations the glow does not pulse: it stays as at this frame. */
+export const STILL_GLOW = POP_PREVIEW_PERIOD / 2;
 export const popPreviewGlow = (frame: number) => 0.06 + 0.52 * (0.5 - 0.5 * Math.cos((2 * Math.PI * frame) / POP_PREVIEW_PERIOD));
 
 export function drawPuyoPopup(p: Ctx, fp: FieldPainter, popup: any, frame: number) {
@@ -610,7 +613,8 @@ export function drawPlayer(p: Ctx, x0: number, y0: number, cell: number, pl: Pla
   const ph = pl.phase;
   const pc = pl.piece;
   const preview = ph === PH_FALL && pc ? popPreview(pl.board, pc) : null;
-  const pglow = preview ? popPreviewGlow(frame) : 0;
+  const still = pl.m.timing.instant;
+  const pglow = preview ? popPreviewGlow(still ? STILL_GLOW : frame) : 0;
   const span = Math.max(1, pl.phase_end - pl.phase_start);
   const prog = Math.min(1, Math.max(0, (frame - pl.phase_start) / span));
   if (ph === PH_POP) fp.cells(pl.board, { mark: pl.mark, popProg: prog });
@@ -644,7 +648,7 @@ export function drawPlayer(p: Ctx, x0: number, y0: number, cell: number, pl: Pla
     for (const [cx, cy, colour] of pc.cells()) if (cy <= H) fp.blob(cx, cy, colour);
     fp.outline(pc.x, pc.y, rgba("#ffffff", 0.72), Math.max(1.6, cell * 0.055));
   }
-  if (o.popup) drawPuyoPopup(p, fp, o.popup, frame);
+  if (o.popup) drawPuyoPopup(p, fp, o.popup, popupFrame(o.popup, frame, still));
   if (o.result) drawResult(p, fp.rect(), cell, o.result);
   return fp;
 }

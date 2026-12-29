@@ -1,5 +1,6 @@
 /** Options of Puyo Lab, stored in this browser. */
 import { storage } from "../util/storage";
+import { loadNoAnimations } from "../util/animations";
 import { clampBoardSize } from "./customPuyo";
 import { DEFAULT_PUYO_CHALLENGE, PuyoChallengeConfig, PuyoChallengeId } from "./challenges";
 
@@ -15,6 +16,7 @@ export interface SimSettings {
   fever: boolean; // Fever garbage rule instead of Tsu
   first3: number; // opening pairs limited to 3 colours
   chain_speed: number; // multiplier for chain animations; 0 = instant
+  no_animations: boolean; // pops, clears, falls and the next piece take no time, in challenges too (shared with the VS page)
   step_chains: boolean; // stop after every link until tapped (Live and Paused)
   fall_interval: number; // frames per row in Live mode
   das_delay: number; // frames before a held left/right repeats
@@ -41,6 +43,7 @@ export const DEFAULT_SETTINGS: SimSettings = {
   fever: false,
   first3: 2,
   chain_speed: 1,
+  no_animations: false,
   step_chains: false,
   fall_interval: 16,
   das_delay: 8,
@@ -78,6 +81,7 @@ export function loadSettings(): SimSettings {
     s.challenge.target_garbage = Math.max(0, Math.min(1000, Math.round(Number(s.challenge.target_garbage) || 0)));
   }
   if (d && typeof d.seed === "number") s.seed = d.seed;
+  s.no_animations = loadNoAnimations();
   if (!["live", "paused", "edit"].includes(s.mode)) s.mode = "paused";
   [s.cols, s.rows] = clampBoardSize(s.cols, s.rows);
   s.colors = Math.max(3, Math.min(5, Math.round(s.colors)));

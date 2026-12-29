@@ -2,6 +2,7 @@
  * Tetris AI bot styles & hints, incoming garbage practice, saved/shared positions, layout editor and help. */
 import type { TLabApp } from "./app";
 import { storage } from "../util/storage";
+import { saveNoAnimations } from "../util/animations";
 import { isMobile, isTablet, switchToPcView } from "../util/device";
 import { DESKTOP_FEATURES } from "../sim/notice";
 import { TETRIS_CHALLENGES, tetrisChallengeMeta, tetrisModifierScope } from "../sim/challenges";
@@ -172,6 +173,7 @@ export function openTLabMenu(app: TLabApp, onClose: () => void) {
       const scope = tetrisModifierScope(c, {
         randomizer: s.randomizer, hold: s.hold, next_count: s.next_count,
         gravity: s.gravity, tspin_minis: s.tspin_minis, b2b_bonus: s.b2b_bonus, combo_table: s.combo_table,
+        no_animations: s.no_animations,
       });
       buildHighScoresSection(hsSec, "tetris", c.id, scope.key, scope.label);
     } else {
@@ -370,6 +372,13 @@ export function openTLabMenu(app: TLabApp, onClose: () => void) {
     app.settingsChanged("rules");
     refreshHighScores();
   }));
+  row(speed, "No animations", toggle(() => s.no_animations, (v) => {
+    s.no_animations = v;
+    saveNoAnimations(v);
+    // a running challenge starts again: its record counts for the pace it was played at
+    app.settingsChanged(g.ch.active && !g.ch.finished ? "new" : "rules");
+    refreshHighScores();
+  }), "Clears and the next piece take no time, in challenges too (with their own high scores)");
   row(speed, "Line clear animation", choices([[0.5, "½×"], [1, "1×"], [2, "2×"], [0, "Instant"]], () => s.clear_speed, (v) => {
     s.clear_speed = v;
     app.settingsChanged("display");

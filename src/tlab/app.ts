@@ -604,6 +604,7 @@ export class TLabApp {
     const scope = tetrisModifierScope(c, {
       randomizer: this.s.randomizer, hold: this.s.hold, next_count: this.s.next_count,
       gravity: this.s.gravity, tspin_minis: this.s.tspin_minis, b2b_bonus: this.s.b2b_bonus, combo_table: this.s.combo_table,
+      no_animations: this.s.no_animations,
     });
     const p = this.g.p;
     let value = p.score;
@@ -660,6 +661,7 @@ export class TLabApp {
     const scope = tetrisModifierScope(c, {
       randomizer: this.s.randomizer, hold: this.s.hold, next_count: this.s.next_count,
       gravity: this.s.gravity, tspin_minis: this.s.tspin_minis, b2b_bonus: this.s.b2b_bonus, combo_table: this.s.combo_table,
+      no_animations: this.s.no_animations,
     });
     const best = getBestEntry(scope.key);
     const clockStr = meta.timed ? formatTimeMs(g.ch.remainingMs) : formatTimeMs(g.ch.elapsedMs);

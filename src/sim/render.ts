@@ -5,13 +5,14 @@ import { Player, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, DX } from "../
 import * as core from "../puyo/core";
 import { W, H, VIS, Board } from "../puyo/rules";
 import {
-  FieldPainter, popPreview, popPreviewGlow, garbageOffsets, dropOffsets, settleOffsets, drawPuyoPopup, drawResult, drawCountdown, drawPair,
+  FieldPainter, popPreview, popPreviewGlow, STILL_GLOW, garbageOffsets, dropOffsets, settleOffsets, drawPuyoPopup, drawResult, drawCountdown, drawPair,
   drawGarbageIndicator, drawNextQueue, nextQueueHeight, NEXT_PAIR_RIGHT, PairSlot,
 } from "../ui/board";
 import {
   CustomPuyoPlayer, customDropOffsets, customGarbageOffsets, customSettleOffsets, getHeightsDims, popPreviewDims,
 } from "./customPuyo";
 import { theme, rgba, font, roundRect, linear, textIn } from "../ui/draw";
+import { popupFrame } from "../util/animations";
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -56,6 +57,7 @@ export interface FieldOpts {
   result?: [string, string] | null;
   countdown?: [string, number] | null;
   pending?: boolean; // draw the incoming garbage tray
+  still?: boolean; // no animations: nothing pulses, popups stand still
   glowFrame?: number; // clock for the pulsing pop highlight (the match clock stops between links)
   plan?: [number, number, number][][] | null; // bot hint: where its planned placements rest, one entry per move
 }
@@ -76,7 +78,7 @@ export function drawField(p: Ctx, g: BoardGeo, pl: Player | CustomPuyoPlayer, fr
         ? popPreviewDims(pl.board, cols, vis, pc)
         : popPreview(pl.board, pc)
       : null);
-  const pglow = preview ? popPreviewGlow(o.glowFrame ?? frame) : 0;
+  const pglow = preview ? popPreviewGlow(o.still ? STILL_GLOW : o.glowFrame ?? frame) : 0;
   const span = Math.max(1, pl.phase_end - pl.phase_start);
   const prog = Math.min(1, Math.max(0, (frame - pl.phase_start) / span));
   if (forced) fp.cells(pl.board, { preview, previewGlow: pglow });
@@ -114,7 +116,7 @@ export function drawField(p: Ctx, g: BoardGeo, pl: Player | CustomPuyoPlayer, fr
   }
   if (o.pending && pl.pending + pl.incoming > 0)
     drawGarbageIndicator(p, { x: x0, y: y0 + cell * 0.06, w: cols * cell, h: cell * 0.82 }, pl.pending, pl.incoming, cell);
-  if (o.popup) drawPuyoPopup(p, fp, o.popup, frame);
+  if (o.popup) drawPuyoPopup(p, fp, o.popup, popupFrame(o.popup, frame, !!o.still));
   if (o.result) drawResult(p, fp.rect(), cell, o.result);
   // as large as on the VS page (a field 6 cells wide), whatever the board size
   if (o.countdown) drawCountdown(p, fp.rect(), (cols * cell) / 6, o.countdown);

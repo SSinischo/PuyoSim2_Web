@@ -9,6 +9,7 @@ import {
   TFieldPainter, piecePreview, drawTetrisPopup, drawTetrisNext, drawTetrisHold, SCALE, HOLD_LEFT, NEXT_RIGHT,
 } from "../ui/tboard";
 import { drawResult, drawCountdown } from "../ui/board";
+import { popupFrame } from "../util/animations";
 import { theme, rgba, font, roundRect, linear, textIn } from "../ui/draw";
 
 type Ctx = CanvasRenderingContext2D;
@@ -124,7 +125,7 @@ export function drawTetrisField(p: Ctx, g: TBoardGeo, pl: TetrisPlayer, frame: n
     }
   }
 
-  if (o.popup) drawTetrisPopup(p, fp, g.b * (20 / 12), o.popup, frame);
+  if (o.popup) drawTetrisPopup(p, fp, g.b * (20 / 12), o.popup, popupFrame(o.popup, frame, pl.m.ttiming.instant));
   if (o.result) drawResult(p, r, g.b * (20 / 12), o.result);
   if (o.countdown) drawCountdown(p, r, g.b * (20 / 12), o.countdown);
 }

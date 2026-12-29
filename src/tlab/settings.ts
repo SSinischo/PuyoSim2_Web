@@ -1,5 +1,6 @@
 /** Options of Tetris Lab, stored in this browser. */
 import { storage } from "../util/storage";
+import { loadNoAnimations } from "../util/animations";
 import { DEFAULT_TETRIS_CHALLENGE, TetrisChallengeConfig, TetrisChallengeId } from "../sim/challenges";
 
 export const TLAB_BOT_STYLES: [string, string][] = [
@@ -25,6 +26,7 @@ export interface TLabSettings {
   das: number; // frames
   arr: number; // frames
   clear_speed: number; // multiplier for line clear delay; 0 = instant
+  no_animations: boolean; // pops, clears, falls and the next piece take no time, in challenges too (shared with the VS page)
   tspin_minis: boolean;
   b2b_bonus: number;
   combo_table: "ppt" | "guideline" | "none";
@@ -53,6 +55,7 @@ export const DEFAULT_TLAB_SETTINGS: TLabSettings = {
   das: 10,
   arr: 2,
   clear_speed: 1,
+  no_animations: false,
   tspin_minis: true,
   b2b_bonus: 1,
   combo_table: "ppt",
@@ -90,6 +93,7 @@ export function loadTLabSettings(): TLabSettings {
     s.challenge.cheese_height = Math.max(3, Math.min(12, Math.round(Number(s.challenge.cheese_height) || 6)));
   }
   if (d && typeof d.seed === "number") s.seed = d.seed;
+  s.no_animations = loadNoAnimations();
   if (!VALID_MODES.includes(s.mode)) s.mode = "paused";
   s.next_count = Math.max(1, Math.min(6, Math.round(s.next_count)));
   s.gravity = Math.max(1, Math.min(120, Number(s.gravity) || 36));

@@ -226,7 +226,7 @@ export function tetrisChallengeName(cfg: TetrisChallengeConfig): string {
 /** Build the exact modifier map and label for a Puyo challenge run so high scores stay strictly scoped. */
 export function puyoModifierScope(
   cfg: PuyoChallengeConfig,
-  rules: { cols: number; rows: number; colors: number; first3: number; target_points: number; fever: boolean; fall_interval: number },
+  rules: { cols: number; rows: number; colors: number; first3: number; target_points: number; fever: boolean; fall_interval: number; no_animations?: boolean },
 ): { mods: Record<string, string | number | boolean>; label: string; key: string } {
   const mods: Record<string, string | number | boolean> = {
     board: `${rules.cols}x${rules.rows}`,
@@ -263,13 +263,18 @@ export function puyoModifierScope(
   if (rules.fever) bits.push("Fever");
   if (rules.target_points !== 70) bits.push(`TP ${rules.target_points}`);
   bits.push(`fall ${rules.fall_interval}f`);
+  if (rules.no_animations) {
+    // (only named when on: older records keep their key)
+    mods.no_animations = true;
+    bits.push("No animations");
+  }
   return { mods, label: bits.join(" · "), key: canonicalKey("puyo", cfg.id, mods) };
 }
 
 /** Build the exact modifier map and label for a Tetris challenge run so high scores stay strictly scoped. */
 export function tetrisModifierScope(
   cfg: TetrisChallengeConfig,
-  rules: { randomizer: string; hold: boolean; next_count: number; gravity: number; tspin_minis: boolean; b2b_bonus: number; combo_table: string },
+  rules: { randomizer: string; hold: boolean; next_count: number; gravity: number; tspin_minis: boolean; b2b_bonus: number; combo_table: string; no_animations?: boolean },
 ): { mods: Record<string, string | number | boolean>; label: string; key: string } {
   const mods: Record<string, string | number | boolean> = {
     randomizer: rules.randomizer,
@@ -297,6 +302,11 @@ export function tetrisModifierScope(
   if (!rules.hold) bits.push("No hold");
   if (rules.next_count !== 5) bits.push(`${rules.next_count} next`);
   if (cfg.id !== "marathon_ascent" && Math.round(rules.gravity) !== 36) bits.push(`grav ${Math.round(rules.gravity)}f`);
+  if (rules.no_animations) {
+    // (only named when on: older records keep their key)
+    mods.no_animations = true;
+    bits.push("No animations");
+  }
   return { mods, label: bits.join(" · "), key: canonicalKey("tetris", cfg.id, mods) };
 }
 
