@@ -8,6 +8,7 @@ import * as core from "../puyo/core";
 import { W, H, VIS, defaultRules, defaultTiming, makeSequence, dropFrames, moveIndex, MOVE_X, MOVE_ROT, Rules, Timing, Board } from "../puyo/rules";
 import { deepClone } from "../util/clone";
 import { randomSeed } from "../util/rng";
+import { LabCountdown } from "../util/countdown";
 import { ChainResult, Position } from "./chain";
 import {
   CustomPuyoMatch, CustomPuyoPlayer, analyzeChainDims, firstPopsDims, willPopDims, boardToStringDims, boardFromStringDims,
@@ -153,6 +154,7 @@ export class SimGame {
   halted = false; // stopped between two links (step through chains)
   private resumeFrame = -1;
   private acc = 0;
+  countdown = new LabCountdown();
   private chainAcc = 0;
   private turnStart = { leftover: 0, ac: false, pending: 0 };
   // edit mode
@@ -256,6 +258,8 @@ export class SimGame {
     this.p.spawn();
     this.events(this.m, false);
     if (this.s.mode === "edit" && !this.isChallenge) this.enterEdit();
+    this.countdown.newGame();
+    this.startCountdown();
   }
 
   restart() {
@@ -310,6 +314,11 @@ export class SimGame {
     return n;
   }
 
+  /** 3, 2, 1 if the game is about to run by itself (Live or a challenge) and has not started yet. */
+  private startCountdown() {
+    this.countdown.begin(this.s.mode === "live", this.p.moves);
+  }
+
   // ------------------------------------------------------------------ modes
   setMode(mode: Mode) {
     if (this.isChallenge && mode !== "live") return;
@@ -320,6 +329,7 @@ export class SimGame {
     if (mode === "edit") this.enterEdit();
     this.input.reset();
     this.p.gravity = mode === "live";
+    this.startCountdown();
   }
 
   /** Run the main match without drawing until the player has a pair to place. */
@@ -379,15 +389,24 @@ export class SimGame {
   // ------------------------------------------------------------------ frame loop
   /** Advance by real time (ms). */
   update(dtMs: number) {
+    this.acc = Math.min(this.acc + dtMs * 0.06, 8);
+    if (this.countdown.left > 0) {
+      while (this.acc >= 1 && this.countdown.left > 0) {
+        this.acc -= 1;
+        this.countdown.tick(this.p.moves);
+      }
+      this.input.queue = []; // taps during the countdown don't carry into the game
+      return;
+    }
     if (!this.m.over && this.s.mode !== "edit") {
       if (this.ch.active || this.p.moves > 0) this.playMs += dtMs;
     }
     if (this.ch.active && !this.ch.finished && !this.m.over) {
       this.tickChallengeClock(dtMs);
     }
-    this.acc = Math.min(this.acc + dtMs * 0.06, 8);
     while (this.acc >= 1) {
       this.acc -= 1;
+      this.countdown.tick(this.p.moves);
       this.frame();
     }
   }
@@ -707,6 +726,7 @@ export class SimGame {
 
   /** Move the falling pair to a column (as far as it can go). Returns true if it is now there. */
   moveTo(col: number): boolean {
+    if (this.countdown.left > 0) return false;
     const p = this.p, pc = p.piece;
     const cols = this.cols;
     if (this.s.mode === "edit" || !pc || p.phase !== PH_FALL) return false;
@@ -730,7 +750,7 @@ export class SimGame {
 
   /** Place the pair at a move index (0..21) at once: the bot's move (Classic 6x12 free play only). */
   playMove(move: number): boolean {
-    if (this.isChallenge || !this.isClassicBoard) return false;
+    if (this.isChallenge || !this.isClassicBoard || this.countdown.left > 0) return false;
     const m = this.m as Match, p = this.p as Player, pc = p.piece;
     if (this.s.mode === "edit" || m.over || this.halted || p.phase !== PH_FALL || !pc || move < 0 || move >= 22) return false;
     const mask = m.legalMask(0);
@@ -988,6 +1008,7 @@ export class SimGame {
     this.pushSnapshot();
     this.s.mode = "edit";
     this.enterEdit();
+    this.startCountdown();
   }
 
   serialize(): SavedGame {
@@ -1026,6 +1047,7 @@ export class SimGame {
       this.enterEdit();
       if (typeof d.edit === "string" && d.edit.length === cols * bh) this.editBoard = boardFromStringDims(d.edit, cols, bh);
     }
+    this.startCountdown();
     return true;
   }
 }

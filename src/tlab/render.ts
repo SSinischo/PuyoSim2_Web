@@ -8,7 +8,7 @@ import { W, H, VIS, PIECE_NAMES, cdx, cdy } from "../tetris/rules";
 import {
   TFieldPainter, piecePreview, drawTetrisPopup, drawTetrisNext, drawTetrisHold, SCALE, HOLD_LEFT, NEXT_RIGHT,
 } from "../ui/tboard";
-import { drawResult } from "../ui/board";
+import { drawResult, drawCountdown } from "../ui/board";
 import { theme, rgba, font, roundRect, linear, textIn } from "../ui/draw";
 
 type Ctx = CanvasRenderingContext2D;
@@ -49,6 +49,7 @@ export interface TFieldOpts {
   ghost: boolean;
   popup?: any;
   result?: [string, string] | null;
+  countdown?: [string, number] | null;
   plan?: [number, number, number][][] | null;
   planHold?: boolean;
   openerTargets?: [number, [number, number][]][] | null; // [[pieceType, [[x, y], ...]]]
@@ -125,6 +126,7 @@ export function drawTetrisField(p: Ctx, g: TBoardGeo, pl: TetrisPlayer, frame: n
 
   if (o.popup) drawTetrisPopup(p, fp, g.b * (20 / 12), o.popup, frame);
   if (o.result) drawResult(p, r, g.b * (20 / 12), o.result);
+  if (o.countdown) drawCountdown(p, r, g.b * (20 / 12), o.countdown);
 }
 
 export function drawTetrisEditField(p: Ctx, g: TBoardGeo, colors: Int8Array) {

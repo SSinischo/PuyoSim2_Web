@@ -114,8 +114,19 @@ export function showRunSummary(o: RunSummaryOpts) {
   const back = el("div", "sheet-back");
   const sheet = el("div", "sheet summary-sheet scroll");
   back.append(sheet);
-  const close = () => {
+  // the new-game keys play the challenge again
+  const onKey = (e: KeyboardEvent) => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !["f2", "r"].includes(e.key.toLowerCase())) return;
+    e.preventDefault();
+    remove();
+    o.onRetry();
+  };
+  const remove = () => {
+    window.removeEventListener("keydown", onKey);
     back.remove();
+  };
+  const close = () => {
+    remove();
     o.onClose();
   };
   back.addEventListener("pointerdown", (e) => {
@@ -161,15 +172,16 @@ export function showRunSummary(o: RunSummaryOpts) {
   const acts = el("div", "sh-buttons");
   const retry = el("button", "primary", "Play Again");
   retry.addEventListener("click", () => {
-    back.remove();
+    remove();
     o.onRetry();
   });
   const free = el("button", "", "Back to Free Play");
   free.addEventListener("click", () => {
-    back.remove();
+    remove();
     o.onFreePlay();
   });
   acts.append(retry, free);
   sheet.append(acts);
   document.body.append(back);
+  window.addEventListener("keydown", onKey);
 }

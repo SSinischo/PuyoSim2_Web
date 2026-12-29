@@ -14,9 +14,7 @@ import { Inputs } from "./puyo/phases";
 import { W, H, MOVE_X, MOVE_ROT } from "./puyo/rules";
 import type { AnyDecision, Game, PuyoObs, TObs, TMove } from "./types";
 import { randomSeed } from "./util/rng";
-
-export const COUNTDOWN_FRAMES = 3 * 60;
-export const GO_FRAMES = 40;
+import { COUNTDOWN_FRAMES, GO_FRAMES, countdownStep } from "./util/countdown";
 
 export type LogEntry = [number, number, number, string]; // frame, player (-1 = game), level, text
 
@@ -221,12 +219,7 @@ export class GameSession {
   }
 
   countdownText(): [string, number] | null {
-    if (this.countdown > 0) {
-      const left = this.countdown - 1;
-      return [String(Math.floor(left / 60) + 1), 1 - ((left % 60) + 1) / 60];
-    }
-    if (this.countdownTotal && this.match.frame < GO_FRAMES) return ["GO!", this.match.frame / GO_FRAMES];
-    return null;
+    return countdownStep(this.countdown, this.countdownTotal ? this.match.frame : GO_FRAMES);
   }
 
   hintDecision(): AnyDecision | null {

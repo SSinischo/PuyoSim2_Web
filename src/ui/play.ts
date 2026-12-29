@@ -18,7 +18,7 @@ import { summary } from "../ai/base";
 import { playerRows } from "../gamestats";
 import type { AnyDecision, Game, TObs } from "../types";
 import { theme, INTENT_COLOR, font, roundRect, textIn, rgba, linear, hexRgb, Rect } from "./draw";
-import { drawPlayer, drawNextQueue, drawGarbageIndicator, drawNameHeader, drawScoreFooter, planCells, NEXT_PAIR_RIGHT } from "./board";
+import { drawPlayer, drawNextQueue, drawCountdown, drawGarbageIndicator, drawNameHeader, drawScoreFooter, planCells, NEXT_PAIR_RIGHT } from "./board";
 import { drawTetrisPlayer, drawTetrisSide, drawGauge, tplanCells, tetrisStatsLine, HOLD_LEFT, NEXT_RIGHT } from "./tboard";
 import { h, section, select, setValue, optionValue, checkbox, setEnabled, escapeHtml, AutoCanvas } from "./dom";
 import { PlayerPicker, levelChoices } from "./picker";
@@ -551,25 +551,7 @@ export class PlayPage {
       drawNextQueue(p, nextX[i], top, cell, [m.pair(k0), m.pair(k0 + 1)], nextToward[i]);
     });
     const cd = s.countdownText();
-    if (cd) {
-      const [text, prog] = cd;
-      const go = text === "GO!";
-      const scale = 1.3 - 0.3 * Math.min(1, prog * 4);
-      const alpha = prog < 0.7 ? 1 : Math.max(0, 1 - (prog - 0.7) / 0.3);
-      for (const x0 of xs) {
-        const r = { x: x0, y: top + cell, w: fieldW, h: VIS * cell };
-        if (!go) {
-          p.fillStyle = "rgba(0,0,0,0.43)";
-          roundRect(p, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 }, 8);
-          p.fill();
-        }
-        p.font = font(cell * (go ? 1.55 : 2.8) * scale, true);
-        p.fillStyle = `rgba(0,0,0,${(0.59 * alpha).toFixed(3)})`;
-        textIn(p, { ...r, x: r.x + 3, y: r.y + 3 }, text, "center", "middle");
-        p.fillStyle = rgba(go ? theme.GOOD : theme.WARN, alpha);
-        textIn(p, r, text, "center", "middle");
-      }
-    }
+    if (cd) for (const x0 of xs) drawCountdown(p, { x: x0, y: top + cell, w: fieldW, h: VIS * cell }, cell, cd);
     // centre HUD: clock and badges
     const secs = Math.floor(m.frame / 60);
     const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;

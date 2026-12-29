@@ -13,6 +13,7 @@ import {
 import * as openbook from "../tetris/openbook";
 import { deepClone } from "../util/clone";
 import { randomSeed, Rng } from "../util/rng";
+import { LabCountdown } from "../util/countdown";
 import { storage } from "../util/storage";
 import { tetrisChallengeMeta, tetrisChallengeName, tetrisModifierScope, marathonGravity } from "../sim/challenges";
 import { RecordResult, recordScore, formatMetric } from "../sim/highscores";
@@ -232,6 +233,7 @@ export class TLabGame {
   history: ClearLogItem[] = [];
   popup: any = null;
   private acc = 0;
+  countdown = new LabCountdown();
   private clearAcc = 0;
   // edit mode
   editColors: Int8Array = new Int8Array(W * H);
@@ -344,6 +346,8 @@ export class TLabGame {
     this.events(this.m);
     if (isOpener) this.refreshOpenerState(false);
     if (this.s.mode === "edit" && !this.isChallenge) this.enterEdit();
+    this.countdown.newGame();
+    this.startCountdown();
   }
 
   restart() {
@@ -426,6 +430,11 @@ export class TLabGame {
     }
   }
 
+  /** 3, 2, 1 if the game is about to run by itself (Live or a challenge) and has not started yet. */
+  private startCountdown() {
+    this.countdown.begin(this.s.mode === "live", this.p.moves);
+  }
+
   // ------------------------------------------------------------------ modes
   setMode(mode: TLabMode) {
     if (this.isChallenge && mode !== "live") return;
@@ -443,6 +452,7 @@ export class TLabGame {
       this.p.gravity = mode === "live";
     }
     this.input.reset();
+    this.startCountdown();
   }
 
   private finishMain() {
@@ -478,6 +488,15 @@ export class TLabGame {
 
   // ------------------------------------------------------------------ frame loop
   update(dtMs: number) {
+    this.acc = Math.min(this.acc + dtMs * 0.06, 8);
+    if (this.countdown.left > 0) {
+      while (this.acc >= 1 && this.countdown.left > 0) {
+        this.acc -= 1;
+        this.countdown.tick(this.p.moves);
+      }
+      this.input.queue = []; // taps during the countdown don't carry into the game
+      return;
+    }
     if (!this.m.over && this.s.mode !== "edit") {
       if (this.ch.active || this.p.moves > 0) this.playMs += dtMs;
     }
@@ -487,9 +506,9 @@ export class TLabGame {
     if (this.s.mode === "opener" && !this.isChallenge && this.opener.status === "building") {
       this.opener.elapsedMs += dtMs;
     }
-    this.acc = Math.min(this.acc + dtMs * 0.06, 8);
     while (this.acc >= 1) {
       this.acc -= 1;
+      this.countdown.tick(this.p.moves);
       this.frame();
     }
   }
@@ -789,6 +808,7 @@ export class TLabGame {
   }
 
   moveTo(col: number): boolean {
+    if (this.countdown.left > 0) return false;
     const p = this.p, pc = p.piece;
     if (this.s.mode === "edit" || !pc || p.phase !== PH_FALL) return false;
     for (let i = 0; i < W && pc.x !== col; i++) {
@@ -808,7 +828,7 @@ export class TLabGame {
   }
 
   playMove(mv: TMove): boolean {
-    if (this.isChallenge) return false;
+    if (this.isChallenge || this.countdown.left > 0) return false;
     const p = this.p;
     if (this.s.mode === "edit" || this.m.over || p.phase !== PH_FALL || !p.piece) return false;
     this.input.reset();
@@ -1031,6 +1051,7 @@ export class TLabGame {
     }
     this.s.mode = "edit";
     this.enterEdit();
+    this.startCountdown();
   }
 
   serialize(): SavedTGame {
@@ -1066,6 +1087,7 @@ export class TLabGame {
       this.enterEdit();
       if (d.editColors && d.editColors.length === W * H) this.editColors = Int8Array.from(d.editColors);
     }
+    this.startCountdown();
     return true;
   }
 }

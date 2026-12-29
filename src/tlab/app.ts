@@ -307,6 +307,13 @@ export class TLabApp {
     });
   }
 
+  newGame() {
+    this.g.newGame();
+    this.uiSig = "";
+    this.infoSig = "";
+    this.queueSave();
+  }
+
   settingsChanged(kind: "rules" | "new" | "display") {
     saveTLabSettings(this.s);
     if (kind === "new") {
@@ -435,7 +442,7 @@ export class TLabApp {
       else if (k === "e") this.setMode(this.s.mode === "edit" ? this.lastPlayMode : "edit");
       else if (k === "p") this.setMode(this.s.mode === "live" ? "paused" : "live");
       else if (k === "o") this.setMode("opener");
-      else if (k === "r") this.g.newGame();
+      else if (k === "f2" || k === "r") this.newGame();
       else if (k === "escape") this.openMenu();
       else if (k === "b" || k === " ") this.botMove();
       else return;
@@ -504,6 +511,7 @@ export class TLabApp {
   }
 
   botMove() {
+    if (this.g.countdown.left > 0) return;
     if (this.s.mode === "opener") {
       const plan = this.g.opener.plan;
       if (plan && plan.moves.length) this.g.playMove(plan.moves[0]);
@@ -570,6 +578,7 @@ export class TLabApp {
           ghost: s.ghost,
           popup: g.popup,
           result: res,
+          countdown: g.countdown.text(),
           plan,
           planHold,
           openerTargets,
@@ -624,9 +633,7 @@ export class TLabApp {
       onRetry: () => {
         this.menuOpen = false;
         this.last = 0;
-        this.g.newGame();
-        this.uiSig = "";
-        this.infoSig = "";
+        this.newGame();
       },
       onFreePlay: () => {
         this.menuOpen = false;
@@ -668,11 +675,7 @@ export class TLabApp {
       `<div class="ch-hud-goal">${goal}</div>` +
       `<div class="ch-hud-best">${bestStr}</div>` +
       `<div class="ch-hud-acts"><button data-act="retry">Restart</button><button data-act="free">Free Play</button></div>`;
-    this.chHud.querySelector('[data-act="retry"]')?.addEventListener("click", () => {
-      this.g.newGame();
-      this.uiSig = "";
-      this.infoSig = "";
-    });
+    this.chHud.querySelector('[data-act="retry"]')?.addEventListener("click", () => this.newGame());
     this.chHud.querySelector('[data-act="free"]')?.addEventListener("click", () => {
       this.s.challenge.id = "free";
       this.settingsChanged("new");
@@ -800,9 +803,9 @@ export class TLabApp {
         body += `</div>`;
       }
       if (g.m.over && !g.ch.active) {
-        body += `<div class="i-hint bad">Game over: press U to undo, E to edit, or R for a new game.</div>`;
+        body += `<div class="i-hint bad">Game over: press U to undo, E to edit, or F2 for a new game.</div>`;
       }
-      body += `<div class="kb-bar"><b>Keys:</b> A/D move · ←/→ or Z/X rotate · S soft · W drop · Shift/C hold · U/Y undo/redo · Space/B bot · P pause · E edit · O opener · R reset</div>`;
+      body += `<div class="kb-bar"><b>Keys:</b> A/D move · ←/→ or Z/X rotate · S soft · W drop · Shift/C hold · U/Y undo/redo · Space/B bot · P pause · E edit · O opener · F2/R new game</div>`;
     } else {
       body += `<div class="i-stats">` +
         `<span>Lines <b>${p.lines}</b></span>` +

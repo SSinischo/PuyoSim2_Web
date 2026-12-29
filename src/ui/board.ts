@@ -658,6 +658,23 @@ export function drawResult(p: Ctx, r: Rect, cell: number, result: [string, strin
   textIn(p, r, result[0], "center", "middle");
 }
 
+/** One step of the countdown ("3", "2", "1", "GO!") over a field; `prog` runs from 0 to 1 within the step. */
+export function drawCountdown(p: Ctx, r: Rect, cell: number, [text, prog]: [string, number]) {
+  const go = text === "GO!";
+  const scale = 1.3 - 0.3 * Math.min(1, prog * 4); // each number lands big, then settles
+  const alpha = prog < 0.7 ? 1 : Math.max(0, 1 - (prog - 0.7) / 0.3);
+  if (!go) {
+    p.fillStyle = "rgba(0,0,0,0.43)";
+    roundRect(p, { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 }, 8);
+    p.fill();
+  }
+  p.font = font(cell * (go ? 1.55 : 2.8) * scale, true);
+  p.fillStyle = `rgba(0,0,0,${(0.59 * alpha).toFixed(3)})`;
+  textIn(p, { ...r, x: r.x + 3, y: r.y + 3 }, text, "center", "middle");
+  p.fillStyle = rgba(go ? theme.GOOD : theme.WARN, alpha);
+  textIn(p, r, text, "center", "middle");
+}
+
 /** A replayed board without engine state (Replays page). */
 export function drawStaticField(p: Ctx, x0: number, y0: number, cell: number, board: Board, ghost?: [number, number, number][][] | null) {
   const fp = new FieldPainter(p, x0, y0, cell);

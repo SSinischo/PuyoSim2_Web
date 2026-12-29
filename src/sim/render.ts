@@ -5,7 +5,7 @@ import { Player, PH_FALL, PH_SETTLE, PH_POP, PH_DROP, PH_GARBAGE, DX } from "../
 import * as core from "../puyo/core";
 import { W, H, VIS, Board } from "../puyo/rules";
 import {
-  FieldPainter, popPreview, popPreviewGlow, garbageOffsets, dropOffsets, settleOffsets, drawPuyoPopup, drawResult, drawPair,
+  FieldPainter, popPreview, popPreviewGlow, garbageOffsets, dropOffsets, settleOffsets, drawPuyoPopup, drawResult, drawCountdown, drawPair,
   drawGarbageIndicator, drawNextQueue, nextQueueHeight, NEXT_PAIR_RIGHT, PairSlot,
 } from "../ui/board";
 import {
@@ -54,6 +54,7 @@ export interface FieldOpts {
   preview?: Int8Array | null; // forced pop highlight (stopped between links)
   popup?: any;
   result?: [string, string] | null;
+  countdown?: [string, number] | null;
   pending?: boolean; // draw the incoming garbage tray
   glowFrame?: number; // clock for the pulsing pop highlight (the match clock stops between links)
   plan?: [number, number, number][][] | null; // bot hint: where its planned placements rest, one entry per move
@@ -115,6 +116,8 @@ export function drawField(p: Ctx, g: BoardGeo, pl: Player | CustomPuyoPlayer, fr
     drawGarbageIndicator(p, { x: x0, y: y0 + cell * 0.06, w: cols * cell, h: cell * 0.82 }, pl.pending, pl.incoming, cell);
   if (o.popup) drawPuyoPopup(p, fp, o.popup, frame);
   if (o.result) drawResult(p, fp.rect(), cell, o.result);
+  // as large as on the VS page (a field 6 cells wide), whatever the board size
+  if (o.countdown) drawCountdown(p, fp.rect(), (cols * cell) / 6, o.countdown);
 }
 
 /** An edited board: every cell including the hidden row, with the first pops glowing. */

@@ -337,6 +337,13 @@ export class SimApp {
     });
   }
 
+  newGame() {
+    this.g.newGame();
+    this.uiSig = "";
+    this.infoSig = "";
+    this.queueSave();
+  }
+
   /** After an option changed: kind "new" starts a new game. */
   settingsChanged(kind: "rules" | "new" | "display") {
     saveSettings(this.s);
@@ -470,6 +477,7 @@ export class SimApp {
       if (e.repeat) return;
       if (k === "backspace" || k === "u") this.g.undo();
       else if (k === "y") this.g.redo();
+      else if (k === "f2" || k === "r") this.newGame();
       else if (k === "e") this.setMode(this.s.mode === "edit" ? this.lastPlayMode : "edit");
       else if (k === "p") this.setMode(this.s.mode === "live" ? "paused" : "live");
       else if (k === "n" || k === "enter") this.g.halted ? this.g.resume() : this.s.mode === "edit" && this.g.run(true);
@@ -556,7 +564,7 @@ export class SimApp {
 
   /** Play the bot's best move so far at once; its search for this position stops as the position changes. */
   botMove() {
-    if (this.s.mode === "edit" || this.g.m.over) return;
+    if (this.s.mode === "edit" || this.g.m.over || this.g.countdown.left > 0) return;
     if (this.botDecision()) this.playBotNow();
     else this.botPending = true;
     this.uiSig = "";
@@ -627,7 +635,7 @@ export class SimApp {
           : null;
         drawField(ctx, this.geo, p, g.m.frame, {
           ghost: s.ghost, popGlow: s.pop_preview, preview: g.halted ? firstPopsDims(p.board, g.cols, g.vis) : null, glowFrame: this.clock,
-          popup: g.popup, result: res, pending: true, plan,
+          popup: g.popup, result: res, pending: true, plan, countdown: g.countdown.text(),
         });
       }
     }
@@ -674,9 +682,7 @@ export class SimApp {
       onRetry: () => {
         this.menuOpen = false;
         this.last = 0;
-        this.g.newGame();
-        this.uiSig = "";
-        this.infoSig = "";
+        this.newGame();
       },
       onFreePlay: () => {
         this.menuOpen = false;
@@ -723,11 +729,7 @@ export class SimApp {
       `<div class="ch-hud-goal">${goal}</div>` +
       `<div class="ch-hud-best">${bestStr}</div>` +
       `<div class="ch-hud-acts"><button data-act="retry">Restart</button><button data-act="free">Free Play</button></div>`;
-    this.chHud.querySelector('[data-act="retry"]')?.addEventListener("click", () => {
-      this.g.newGame();
-      this.uiSig = "";
-      this.infoSig = "";
-    });
+    this.chHud.querySelector('[data-act="retry"]')?.addEventListener("click", () => this.newGame());
     this.chHud.querySelector('[data-act="free"]')?.addEventListener("click", () => {
       this.s.challenge.id = "free";
       this.settingsChanged("new");
@@ -869,7 +871,7 @@ export class SimApp {
         body += `<div class="i-title">Statistics</div><div class="stat-grid">` +
           tiles.map(([k, v, cls]) => `<div class="stat-tile ${cls || ""}"><span>${k}</span><b>${v}</b></div>`).join("") +
           `</div>`;
-        body += `<div class="kb-bar"><b>Keys:</b> A/D move · ←/→ rotate · S soft · W drop · U/Y undo/redo · Space/B bot · P live/paused · E edit · N next link</div>`;
+        body += `<div class="kb-bar"><b>Keys:</b> A/D move · ←/→ rotate · S soft · W drop · U/Y undo/redo · Space/B bot · P live/paused · E edit · N next link · F2/R new game</div>`;
       } else {
         body += `<div class="i-stats"><span>Max chain <b>${p.max_chain}</b></span><span>Pairs <b>${p.moves}</b></span>` +
           `<span>Sent <b>${fmt(p.sent)}</b></span><span>All clears <b>${p.all_clears}</b></span>` +

@@ -120,6 +120,7 @@ describe("modifier-scoped high scores", () => {
     expect(g.ch.active).toBe(true);
     expect(g.p.phase).toBe(PH_FALL);
     // drop one piece so score > 0
+    g.countdown.left = 0;
     g.press("hard");
     g.update(50);
     expect(g.p.score).toBeGreaterThan(0);
@@ -210,6 +211,7 @@ describe("Tetris Lab", () => {
       ...DEFAULT_TLAB_SETTINGS,
       challenge: { ...DEFAULT_TETRIS_CHALLENGE, id: "ultra_surge", time_limit: 15 },
     });
+    ultra.countdown.left = 0;
     ultra.press("hard");
     ultra.update(40);
     expect(ultra.p.score).toBeGreaterThan(0);

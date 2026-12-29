@@ -83,6 +83,8 @@ main page is replaced by the same note.
 - **Modes:** Live (real time), Paused (the pair waits until you drop it; tap a column to move it there, tap its own
   column again to drop) and Edit (paint any cell, including the hidden row, with a colour, garbage or the eraser;
   recolour the coming pairs by tapping the queue).
+- **Start:** as on the VS page, a new game in Live and every challenge begin with 3, 2, 1 (`src/util/countdown.ts`), also a
+  paused game that goes live before its first pair. F2 or R starts a new game, or the challenge again.
 - **Simulation:** Run plays the edited board's chain, Step stops before every link, Back returns to the board you
   built, Play continues the game from what is shown. "Step through chains" (menu) also stops between links in Live
   and Paused play.
